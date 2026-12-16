@@ -5,6 +5,7 @@ import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import './style.css';
+import { IMPORTADOS } from './importados.js';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -21,7 +22,7 @@ import { makeSmoke, smokeMaterial } from './fumaca.js';
    percs:        [{ tipo: 'matrix' | 'tree', ... }]
    cor + colorir: vidro colorido nas partes listadas
    ============================================================ */
-const BONGS = {
+const MANUAIS = {
  'gosesh-prime-ice-32': {
   nome: 'Ice Bong Gosesh Prime GS301', curto: 'Gosesh Prime',
   descricao: 'Beaker com pinças de gelo · vidro borossilicato',
@@ -94,6 +95,7 @@ const BONGS = {
   anuncio: 'https://produto.mercadolivre.com.br/MLB-4019754923-ice-bong-vidro-duplo-percolator-tree-31cm-6mm-grosso-gosesh-_JM'
  }
 };
+const BONGS = { ...MANUAIS, ...IMPORTADOS };
 const IDS = Object.keys(BONGS);
 let mode = 'single';
 let currentId = IDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : IDS[0];
@@ -199,19 +201,31 @@ function outerProfile(s) {
   const t = (hb - 1.2 - f) / (hb - f);
   const pA = V(R + (rt - R) * t, f + (hb - f) * t);
   pts.push(pA, ...bezier(pA, V(rt + (R - rt) * 0.04, hb - 0.3), V(rt, hb - 0.1), V(rt, hb + 0.5), 10));
+  if (b.pe) pts = pts.map(p => V(p.x, p.y + b.pe.alturaCm)); // beaker sobre um pé
  } else if (b.formato === 'camara') { // pé + câmara reta + ombro + pescoço
   const e = b.pe.alturaCm, rc = b.diametroCm / 2, yT = b.topoCm, f = 0.9, g = 0.6;
   pts = [V(0, e), V(rc - f, e), ...arc(rc - f, e + f, f, -Math.PI / 2, 0, 8), V(rc, yT - f),
    ...arc(rc - f, yT - f, f, 0, Math.PI / 2, 8), V(rt + g, yT), ...arc(rt + g, yT + g, g, -Math.PI / 2, -Math.PI, 8)];
   if (s.tubo.curvaGraus) { pts.push(V(rt, yT + 1.1)); return pts; } // o resto do pescoço é um tubo curvo
- } else { // bulbo
-  const Rb = b.diametroCm / 2, yc = Rb * 0.9, rb0 = Math.sqrt(Rb * Rb - yc * yc);
+ } else { // bulbo (opcionalmente sobre um pé)
+  const e = b.pe ? b.pe.alturaCm : 0;
+  const Rb = b.diametroCm / 2, yc = Rb * (b.achatado || 0.9), rb0 = Math.sqrt(Rb * Rb - yc * yc);
   const a0 = Math.asin(-yc / Rb), a1 = Math.acos(Math.min(0.95, (rt + 0.4) / Rb));
-  pts = [V(0, 0), V(rb0, 0), ...arc(0, yc, Rb, a0, a1, 30)];
+  pts = [V(0, e), V(rb0, e), ...arc(0, e + yc, Rb, a0, a1, 30)];
   const p0 = pts[pts.length - 1], tx = -Math.sin(a1), ty = Math.cos(a1), L = Math.min(1.4, Rb);
   pts.push(...bezier(p0, V(p0.x + tx * L * 0.4, p0.y + ty * L * 0.4), V(rt, p0.y + L * 0.4), V(rt, p0.y + L), 12));
+
  }
+ if (s.tubo.curvaGraus) return pts; // o resto do pescoço é um tubo curvo
  const yA = H - hm;
+ // anéis (bolhas) no tubo, de baixo para cima
+ (s.tubo.aneis || []).slice().sort((a, b) => a - b).forEach(y => {
+  const last = pts[pts.length - 1];
+  if (y - 0.8 <= last.y || y + 0.8 >= yA) return;
+  const g = 0.38;
+  pts.push(V(rt, y - 0.8), ...bezier(V(rt, y - 0.8), V(rt, y - 0.3), V(rt + g, y - 0.35), V(rt + g, y), 6),
+   ...bezier(V(rt + g, y), V(rt + g, y + 0.35), V(rt, y + 0.3), V(rt, y + 0.8), 6));
+ });
  pts.push(V(rt, yA));
  pts.push(...bezier(V(rt, yA), V(rt, yA + hm * 0.45), V(rm, yA + hm * 0.45), V(rm, H - w / 2), 14));
  return pts;
@@ -261,6 +275,12 @@ function disc(r, y, t, f = 0.12) {
 }
 function footGeo(pe, rc) {
  const R = pe.diametroCm / 2, e = pe.alturaCm, f = Math.min(0.4, e / 3);
+ if (pe.formato === 'taca') { // disco fino + haste que sobe até o bulbo
+  const t = Math.min(0.5, e * 0.3), rs = Math.max(0.6, rc * 0.32);
+  return new THREE.LatheGeometry([V(0, 0), V(R - f, 0), ...arc(R - f, f, f, -Math.PI / 2, 0, 5), V(R, t * 0.6),
+   ...bezier(V(R, t * 0.6), V(R * 0.7, t), V(rs + 0.2, t + 0.2), V(rs, t + 0.6), 10), V(rs, e - 0.4),
+   ...bezier(V(rs, e - 0.4), V(rs, e - 0.1), V(rs + 0.4, e + 0.05), V(rs + 0.9, e + 0.12), 6), V(0, e + 0.12)], 96);
+ }
  if (pe.formato !== 'conico') return disc(R, 0, e - 0.01, f);
  const h1 = Math.min(0.6, e * 0.4), rT = rc + 0.9;
  return new THREE.LatheGeometry([V(0, 0), V(R - f, 0), ...arc(R - f, f, f, -Math.PI / 2, 0, 5), V(R, h1),
@@ -301,8 +321,8 @@ function makeBong(s) {
  const rIn = y => radiusAt(outer, y) - w;
  const rt = s.tubo.diametroCm / 2;
  const camara = s.base.formato === 'camara';
- const Rb = camara ? s.base.pe.diametroCm / 2 : s.base.diametroCm / 2;
- const yT = s.base.topoCm;
+ const Rb = Math.max(s.base.pe ? s.base.pe.diametroCm / 2 : 0, camara ? 0 : s.base.diametroCm / 2);
+ const yT = camara ? s.base.topoCm : outer[outer.length - 1].y - 0.6; // onde começa o pescoço curvo
  const fx = { rIn, rt, w, percs: [] }; // geometria que a simulação de fumaça usa
 
  // corpo (com pescoço colorido, se houver)
@@ -310,11 +330,15 @@ function makeBong(s) {
  const prof = bodyProfiles(outer, w, split);
  add(new THREE.LatheGeometry(prof[0], 160), glass);
  if (prof[1]) add(new THREE.LatheGeometry(prof[1], 160), tint(s.cor));
- if (camara) add(footGeo(s.base.pe, s.base.diametroCm / 2), col('pe') ? tint(s.cor) : glass);
+ if (s.base.pe) add(footGeo(s.base.pe, s.base.diametroCm / 2), col('pe') ? tint(s.cor) : glass);
+ if (col('bocal') && !s.tubo.curvaGraus) { // borda colorida do bocal
+  const rm = s.bocal.diametroCm / 2;
+  add(new THREE.TorusGeometry(rm - w * 0.4, w * 0.75, 14, 64), tint(s.cor), m => { m.rotation.x = Math.PI / 2; m.position.y = H - w * 0.6; });
+ }
 
  // pescoço curvo (bocal anatômico)
  if (s.tubo.curvaGraus) {
-  const a = THREE.MathUtils.degToRad(s.tubo.curvaGraus), Rc = 4, Le = 0.8, y0 = yT + 0.6;
+  const a = THREE.MathUtils.degToRad(s.tubo.curvaGraus), Rc = s.tubo.raioCurvaCm || 4, Le = s.tubo.retaFinalCm || 0.8, y0 = yT + 0.6;
   const yA = H - Rc * Math.sin(a) - Le * Math.cos(a) - 0.3;
   const pts = [V3(0, y0, 0), V3(0, (y0 + yA) / 2, 0), V3(0, yA, 0)];
   for (let i = 1; i <= 16; i++) { const t = a * i / 16; pts.push(V3(-Rc + Rc * Math.cos(t), yA + Rc * Math.sin(t), 0)); }
@@ -346,7 +370,9 @@ function makeBong(s) {
   }
   const c = Math.min(2.2, (rt - w) * 1.05);
   const cube = new RoundedBoxGeometry(c, c, c, 3, c * 0.16);
-  const n = Math.max(1, Math.min(3, Math.floor((H - s.bocal.alturaCm * 0.6 - gy) / (c * 1.15))));
+  const ac = THREE.MathUtils.degToRad(s.tubo.curvaGraus || 0);
+  const topo = ac ? H - (s.tubo.raioCurvaCm || 4) * Math.sin(ac) - (s.tubo.retaFinalCm || 0.8) * Math.cos(ac) - 0.5 : H - s.bocal.alturaCm * 0.6;
+  const n = Math.max(1, Math.min(3, Math.floor((topo - gy) / (c * 1.15))));
   [[0.15, 0, 0.3, 0.2], [-0.2, 1.15, -0.1, 0.9], [0.1, 2.25, 0.15, 1.7]].slice(0, n).forEach(([x, k, z, r]) => {
    const m = new THREE.Mesh(cube, iceMat);
    m.position.set(x, gy + 0.2 + c / 2 + k * c, z); m.rotation.set(r, r * 1.3, r * 0.6);
@@ -386,11 +412,11 @@ function makeBong(s) {
    const start = V3(rj - w * 0.6, jy, 0);
    add(glassTube(J.comprimentoCm, jointR, w), glass, m => { m.position.copy(start); orientAlong(m, dir); });
    mouth = start.clone().addScaledVector(dir, J.comprimentoCm);
-   add(glassTube(1.6, jointR - w * 0.15, w * 0.6), frosted, m => { m.position.copy(mouth).addScaledVector(dir, -1.6); orientAlong(m, dir); });
+   if (J.tipo !== 'fixa') add(glassTube(1.6, jointR - w * 0.15, w * 0.6), frosted, m => { m.position.copy(mouth).addScaledVector(dir, -1.6); orientAlong(m, dir); });
    sr = dsR * 0.8;
   }
   // downstem reto até perto do fundo
-  const tEnd = (mouth.y - s.downstem.folgaFundoCm) / dir.y, len = tEnd + 0.2;
+  const tEnd = (mouth.y - floorY - s.downstem.folgaFundoCm) / dir.y, len = tEnd + 0.2;
   const ds = new THREE.Group();
   ds.add(new THREE.Mesh(glassTube(len, dsR, Math.min(0.18, dsR * 0.3), { closedBottom: true }), innerGlass));
   if (J.tipo === 'removivel') { const c = new THREE.Mesh(glassTube(2, J.diametroMm / 20, 0.15), frosted); c.position.y = len - 2; ds.add(c); }
@@ -537,7 +563,7 @@ function rebuild() {
  const gap = 6;
  let x = 0;
  bongs.forEach(b => {
-  const minX = Math.min(b.box.min.x, -b.spec.base.diametroCm / 2 - 2.5), maxX = b.box.max.x;
+  const minX = Math.min(b.box.min.x, -footD(b.spec) / 2 - 2.5), maxX = b.box.max.x;
   if (mode === 'compare') { b.group.position.x = x - minX; x += maxX - minX + gap; }
   stageGroup.add(b.group);
  });
@@ -555,8 +581,8 @@ function rebuild() {
 
 /* ---------------- painéis ---------------- */
 const T = id => document.getElementById(id);
-const baseName = s => ({ beaker: 'Base', camara: 'Pé', bulbo: 'Bulbo' })[s.base.formato];
-const footD = s => s.base.formato === 'camara' ? s.base.pe.diametroCm : s.base.diametroCm;
+const baseName = s => s.base.pe ? 'Pé' : ({ beaker: 'Base', camara: 'Pé', bulbo: 'Bulbo' })[s.base.formato];
+const footD = s => s.base.pe ? s.base.pe.diametroCm : s.base.diametroCm;
 
 function renderModels() {
  const nav = T('models');
