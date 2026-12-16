@@ -1,0 +1,10 @@
+.git
+.github
+.claude
+node_modules
+dist
+docs-tec
+.env
+.env.*
+.DS_Store
+*.tsbuildinfo

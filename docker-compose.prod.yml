@@ -1,0 +1,31 @@
+# Produção. Um serviço só, sem banco e sem estado: nada aqui precisa de backup.
+#
+# NUNCA `docker compose up` na VPS sem IMAGE_TAG: o `latest` local não acompanha os deploys.
+# A tag certa é sempre IMAGE_TAG=$(cat ~/.deploy-state/bong-viewer). Quem publica é o deploy.sh.
+services:
+  web:
+    image: ghcr.io/jpmvale/bong-viewer-web:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      args:
+        VERSAO: ${IMAGE_TAG:-dev}
+    # Nome único: é por ele que o Caddy compartilhado chega aqui (contratos C6 e C7).
+    container_name: bong-viewer-web
+    restart: unless-stopped
+    init: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/api/health"]
+      # 30s é o padrão da frota desde 10/12/2026 (vps-infra/docs/checkup.md): o healthcheck era
+      # 69% da CPU dos containers. Durante o start_period vale o start_interval, então o
+      # container fica saudável em segundos mesmo com o intervalo longo.
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+      start_interval: 2s
+    # Nenhuma porta publicada (C5): só o Caddy da rede `edge` fala com o container.
+    networks: [edge]
+
+networks:
+  edge:
+    external: true

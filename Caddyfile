@@ -1,0 +1,38 @@
+# Servidor de arquivos DENTRO da imagem. O TLS, a CSP e os cabeçalhos de segurança são do
+# Caddy compartilhado da VPS (vps-infra/caddy/Caddyfile); este só entrega o dist/.
+# Molde: guia-imovel. A troca de modelo e o modo de comparação vivem no hash (#comparar),
+# que não chega ao servidor, então só existe uma página: a raiz.
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	root * /srv
+
+	# Contrato C1 da plataforma: o deploy, o checkup e a sonda leem este JSON. É um arquivo
+	# escrito no build com o sha da imagem, então a versão que responde é a que está rodando.
+	@saude path /api/health
+	header @saude Content-Type application/json
+	header @saude Cache-Control no-store
+
+	# JS, CSS e fontes levam o hash do conteúdo no nome.
+	@eternos path /assets/*
+	header @eternos Cache-Control "public, max-age=31536000, immutable"
+
+	@fixos path /favicon.svg
+	header @fixos Cache-Control "public, max-age=86400"
+
+	# O HTML é sempre revalidado: é ele que aponta para o JS e o CSS da versão atual.
+	@paginas not path /assets/* /api/* /favicon.svg
+	header @paginas Cache-Control no-cache
+
+	# Todo o resto é arquivo de verdade ou 404 de verdade.
+	file_server
+
+	handle_errors {
+		# Erro nunca fica em cache: sem isto, um 404 em /assets/* herdaria o "immutable".
+		header Cache-Control no-store
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}

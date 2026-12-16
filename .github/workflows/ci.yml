@@ -1,0 +1,47 @@
+name: CI
+# O nome é casado literalmente pelo deploy.yml (workflow_run). Não renomeie.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Disparo manual: é como se roda o CI num branch de teste para o ensaio de rollback, sem PR
+  # nem push na main (guia da VPS, §13).
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # A versão do pnpm vem do campo `packageManager` do package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # A conferência olha o dist/: o
+      # /api/health, nada embutido no HTML e nada de terceiros (a CSP do domínio recusaria).
+      - name: Build e conferência do dist
+        run: |
+          VERSAO=ci12345 pnpm build
+          VERSAO=ci12345 pnpm conferir
+
+      # Guia da VPS, §4.6: vulnerabilidade alta ou crítica em dependência de produção quebra
+      # o build.
+      - name: Auditoria de dependências
+        run: pnpm audit --prod --audit-level high
+
+      # A imagem é o que vai para a VPS: constrói, sobe e confere as URLs que o deploy.sh
+      # confere, as rotas do site, o 404 e o usuário do container.
+      - name: Imagem responde
+        run: bash build/conferir-imagem.sh
