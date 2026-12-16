@@ -78,19 +78,15 @@ jobs:
           conectar() {
             # Identidade do host FIXADA (guia da VPS, §7.2), não descoberta a cada tentativa.
             printf '%s\n' "$HOST_KEY" > ~/.ssh/known_hosts
-            set +e
+            # Sem `set -e` aqui dentro: religá-lo antes do `return` não-zero fazia o
+            # bash sair na primeira falha, e as 3 tentativas nunca aconteciam.
             ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 \
               deploy@"$MAQUINA" "bong-viewer ${{ steps.sha.outputs.tag }}"
-            local c=$?
-            set -e
-            return $c
           }
 
           for tentativa in 1 2 3; do
-            set +e
-            conectar
-            CODIGO=$?
-            set -e
+            CODIGO=0
+            conectar || CODIGO=$?
             if [ "$CODIGO" -ne 255 ]; then break; fi
             if [ "$tentativa" -lt 3 ]; then
               echo "::warning::tentativa ${tentativa} não alcançou a VPS; repetindo em $((tentativa * 15))s"
