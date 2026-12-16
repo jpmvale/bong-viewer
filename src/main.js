@@ -10,6 +10,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
+import { makeSmoke, smokeMaterial } from './fumaca.js';
 
 /* ============================================================
    CATÁLOGO — tudo em centímetros (1 unidade = 1 cm).
@@ -302,6 +303,7 @@ function makeBong(s) {
  const camara = s.base.formato === 'camara';
  const Rb = camara ? s.base.pe.diametroCm / 2 : s.base.diametroCm / 2;
  const yT = s.base.topoCm;
+ const fx = { rIn, rt, w, percs: [] }; // geometria que a simulação de fumaça usa
 
  // corpo (com pescoço colorido, se houver)
  const split = camara && col('pescoco') && !s.tubo.curvaGraus ? yT + 0.3 : 0;
@@ -318,6 +320,7 @@ function makeBong(s) {
   for (let i = 1; i <= 16; i++) { const t = a * i / 16; pts.push(V3(-Rc + Rc * Math.cos(t), yA + Rc * Math.sin(t), 0)); }
   const d = V3(-Math.sin(a), Math.cos(a), 0), end = pts[pts.length - 1].clone().addScaledVector(d, Le);
   pts.push(end);
+  fx.neck = { pts: pts.map(p => p.clone()), end: end.clone(), dir: d.clone(), r: rt };
   const mat = col('pescoco') ? tint(s.cor, true) : innerGlass;
   add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 96, rt, 28), mat);
   add(new THREE.TorusGeometry(s.bocal.diametroCm / 2 - 0.25, 0.28, 14, 48), mat, m => { m.position.copy(end); orientAlong(m, d, V3(0, 0, 1)); });
@@ -358,6 +361,7 @@ function makeBong(s) {
   const pts = J.caminho.map(([x, y]) => V3(x, y, 0));
   const tr = J.raioTuboCm || J.diametroMm / 20 + 0.15;
   add(new THREE.TubeGeometry(bentPath(pts, tr * 1.15), 120, tr, 24), innerGlass);
+  fx.arm = { pts: pts.map(p => p.clone()), r: tr };
   const last = pts[pts.length - 1], prev = pts[pts.length - 2];
   dir = last.clone().sub(prev).normalize();
   add(glassTube(1.8, J.diametroMm / 20 + 0.3, 0.3), frosted, m => { m.position.copy(last); orientAlong(m, dir); });
@@ -397,6 +401,7 @@ function makeBong(s) {
    sl.position.set(Math.cos(a) * dsR, sh, Math.sin(a) * dsR); sl.rotation.y = -a; ds.add(sl);
   }
   ds.position.copy(mouth).addScaledVector(dir, -tEnd); orientAlong(ds, dir); core.add(ds);
+  fx.ds = { bottom: ds.position.clone(), dir: dir.clone(), r: dsR, sh };
  }
  parts.mouth = mouth;
 
@@ -424,6 +429,7 @@ function makeBong(s) {
     const curve = new THREE.CatmullRomCurve3([start, V3(start.x * 0.45, start.y - 0.4, 0), V3(0.15, top + 1.6, 0), V3(0, top - 0.3, 0)]);
     add(new THREE.TubeGeometry(curve, 64, 0.6, 16, false), innerGlass);
    }
+   fx.percs.push({ tipo: 'matrix', y: y0, h, r, top: top + 1.3 });
    percLabels.push(['percolador matrix', V3(xP, y0 + h * 0.5, 0)]);
   } else if (p.tipo === 'tree') {
    const y = p.yCm, h = p.alturaCm, ri = rIn(y + 1) - 0.04, t = 0.35, n = p.bracos || 8;
@@ -446,6 +452,8 @@ function makeBong(s) {
     add(new THREE.BoxGeometry(0.07, Math.min(0.8, armLen * 0.2), 0.18), slitMat, m => { m.position.set(Math.cos(a) * (ra + 0.3), armBottom + 0.6, Math.sin(a) * (ra + 0.3)); m.rotation.y = -a; });
    }
    if (p.divisor !== false) parts.water.add(new THREE.Mesh(waterGeo(y + t + 0.01, y + t + Math.max(1.4, armLen * 0.5), () => ri - 0.02), water));
+   fx.percs.push({ tipo: 'tree', y, h, ra, armBottom, n, divisor: p.divisor !== false,
+    top: p.divisor !== false ? y + t + Math.max(1.4, armLen * 0.5) : s.agua.nivelCm });
    percLabels.push(['percolador tree', V3(xP, y + h * 0.5, 0)]);
   }
  });
@@ -462,6 +470,9 @@ function makeBong(s) {
  const bowl = add(new THREE.LatheGeometry(bp, 64), glass, m => { m.position.copy(mouth).addScaledVector(dir, inset); orientAlong(m, dir); });
  const kr = Math.min(0.55, bw * 0.3);
  add(new THREE.SphereGeometry(kr, 24, 16), glass, m => { m.position.copy(bowl.position).addScaledVector(dir, bh * 0.55).add(V3(0, 0, bw + kr * 0.6)); });
+ fx.bowl = { pos: bowl.position.clone(), dir: dir.clone(), bw, bh, stem, hole, sr };
+ parts.smoke = makeSmoke(s, fx);
+ group.add(parts.smoke.obj);
 
  // sombra suave
  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobMap, transparent: true, depthWrite: false }));
@@ -685,6 +696,49 @@ function view(name, instant) {
 document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => view(b.dataset.view)));
 controls.addEventListener('start', () => { anim = null; });
 
+/* ---------------- simular tragada ---------------- */
+// linha do tempo (s): puxada com fogo no bowl → pausa com a câmara cheia → puxada final que limpa
+const PUFF = { draw: 4, pause: 4.2, clear: 5, fim: 6.6 };
+const forca = t => t < 0.25 ? t / 0.25 : t < PUFF.pause ? 1 : t < PUFF.clear ? 0.1 : t < PUFF.fim ? 2.6 : 1.4;
+let puff = null;
+const puffBtn = T('puff'), puffCap = T('puff-cap');
+function puffSteps() {
+ const percs = bongs.some(b => (b.spec.percs || []).length), lateral = bongs.every(b => b.spec.junta.tipo === 'lateral');
+ const ice = bongs.some(b => b.spec.gelo);
+ return [
+  [0, 'Fogo no bowl · a fumaça entra escura'],
+  [1, lateral ? 'Desce pelo braço e borbulha nos percoladores' : percs ? 'Desce, borbulha na água e nos percoladores' : 'Desce pelo downstem e borbulha na água'],
+  [2.6, ice ? 'Sobe pela câmara e esfria no gelo' : 'Sobe filtrada pela câmara'],
+  [PUFF.pause, 'Pausa · a câmara fica cheia'],
+  [PUFF.clear, 'Puxada final · sai pelo bocal, mais clara']
+ ];
+}
+function startPuff() {
+ bongs.forEach(b => { b.parts.smoke.reset(); b.parts.smoke.obj.visible = true; });
+ puff = { t: 0, steps: puffSteps(), cap: -1 };
+ puffBtn.classList.add('run'); puffBtn.setAttribute('aria-pressed', 'true');
+ puffCap.hidden = false;
+}
+function stopPuff() {
+ bongs.forEach(b => { b.parts.smoke.reset(); b.parts.smoke.obj.visible = false; });
+ puff = null;
+ puffBtn.classList.remove('run'); puffBtn.setAttribute('aria-pressed', 'false');
+ puffBtn.style.setProperty('--p', 0);
+ puffCap.classList.remove('on'); setTimeout(() => { if (!puff) puffCap.hidden = true; }, 400);
+}
+function stepPuff(dt) {
+ if (!puff) return;
+ puff.t += dt;
+ const t = puff.t, S = forca(t);
+ let live = 0;
+ bongs.forEach(b => { b.parts.smoke.obj.visible = true; live += b.parts.smoke.update(dt, t, S, t < PUFF.draw); });
+ puffBtn.style.setProperty('--p', Math.min(1, t / (PUFF.fim + 1.5)));
+ let k = 0; puff.steps.forEach(([t0], i) => { if (t >= t0) k = i; });
+ if (k !== puff.cap) { puff.cap = k; puffCap.textContent = puff.steps[k][1]; puffCap.classList.remove('on'); void puffCap.offsetWidth; puffCap.classList.add('on'); }
+ if ((t > PUFF.draw && live === 0) || t > 16) stopPuff();
+}
+puffBtn.addEventListener('click', () => (puff ? stopPuff() : startPuff()));
+
 /* ---------------- texturas auxiliares ---------------- */
 function gradientTexture() {
  const c = document.createElement('canvas'); c.width = 16; c.height = 512;
@@ -705,11 +759,15 @@ function blobTexture() {
 function resize() {
  const w = stage.clientWidth, h = stage.clientHeight;
  renderer.setSize(w, h, false); labels.setSize(w, h);
+ smokeMaterial.uniforms.uH.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
  camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 const ro = new ResizeObserver(resize); ro.observe(stage);
 const ease = t => 1 - Math.pow(1 - t, 3);
+let last = performance.now();
 function frame(now) {
+ const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
+ stepPuff(dt);
  if (anim) {
   const k = ease(Math.min(1, (now - anim.t0) / anim.dur));
   camera.position.lerpVectors(anim.from.p, anim.to.p, k);
