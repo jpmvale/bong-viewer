@@ -21,6 +21,11 @@ painel tem o controle de tragadas desde a última limpeza. Referência e número
   renderer, trocar `renderer.render` por função vazia entre
   as capturas, senão o swiftshader leva minutos para avançar alguns segundos.
 
+Quedas (`src/queda.js`, 17/12/2026): o painel mostra a resistência a quedas de cada bong (altura de
+50% de chance de quebrar em pé, deitado e de bocal, tombar parado, por tipo de piso) e `#queda/<id>`
+é o playground: arrastar, soltar, gravidade, estilhaços e Consertar. Modelo e calibração em
+`fisica-queda.md`; a constante C é empírica e é onde se recalibra.
+
 ## Próximos passos
 
 - Métricas de acesso (pulso): o site ainda não tem a tag do Umami.

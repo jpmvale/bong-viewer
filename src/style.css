@@ -89,3 +89,32 @@ button.on{background:var(--acc);color:#06232c;border-color:var(--acc)}
  .puffcap{bottom:auto;top:172px;font-size:13px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* resistência a quedas e playground */
+.pisos{display:flex;gap:4px;margin:0 0 10px}
+.pisos button{flex:1;min-height:34px;padding:0 6px;font-size:12.5px}
+.qd-big{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center;margin:4px 0 8px}
+.qd-big b{font:700 28px/1 Sora,sans-serif;color:var(--acc);white-space:nowrap}
+.qd-big span{font-size:12px;color:var(--mute);line-height:1.35}
+.qd-row{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:6px 0;border-top:1px solid var(--line);font-size:13px}
+.qd-row>span small{display:block;color:var(--mute);font-size:11.5px}
+.qd-row>b{font:600 15px Sora,sans-serif;text-align:right}
+.qd-row>small{grid-column:2;text-align:right;color:var(--mute);font-size:11.5px}
+.qd-res{display:flex;align-items:baseline;justify-content:space-between;padding:8px 12px;border-radius:10px;margin-bottom:4px}
+.qd-res b{font:700 18px Sora,sans-serif}
+.qd-res span{font-size:12px;color:var(--mute)}
+.qd-res.bem{background:rgba(127,227,255,.1);border:1px solid rgba(127,227,255,.3)}
+.qd-res.mal{background:rgba(255,111,94,.12);border:1px solid rgba(255,111,94,.4)}
+.qd-res.mal b{color:#ff8a73}
+#q-ultima:not(:empty){margin-bottom:12px}
+.go-queda{width:100%;margin-top:10px;font-weight:600}
+.lbl.lim{color:#ff8a73;border-color:rgba(255,138,115,.45)}
+.fix{font-weight:600;color:#d9ffe8;background:linear-gradient(135deg,#1b4a35,#1d3b45);border-color:rgba(140,240,190,.35)}
+.fix:disabled{opacity:.4;cursor:default;border-color:var(--line)}
+.fix.pulse{animation:pulso 1.6s ease-in-out infinite}
+@keyframes pulso{0%,100%{box-shadow:0 0 0 0 rgba(140,240,190,.5)}50%{box-shadow:0 0 0 8px rgba(140,240,190,0)}}
+.cats .qd{border-color:rgba(255,138,115,.5)}
+.cats .qd.on{background:#ff8a73;border-color:#ff8a73;color:#2a0d06}
+.cats .qd.on span{color:#5a2015}
+#stage.pegando canvas{cursor:grabbing}
+.limwrap{pointer-events:none}
+.limwrap span{display:inline-block;transform:translateX(-50%)}

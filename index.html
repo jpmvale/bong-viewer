@@ -17,7 +17,7 @@
  <h1 id="title">Bongs de vidro em 3D</h1>
  <p class="sub" id="subtitle">Gire, aproxime e veja cada detalhe</p>
  <div class="specs" id="specs"></div>
- <p class="hint">Arraste para girar · role para zoom · botão direito ou dois dedos para mover</p>
+ <p class="hint" id="hint">Arraste para girar · role para zoom · botão direito ou dois dedos para mover</p>
 </header>
 
 <aside id="panel">
@@ -27,9 +27,19 @@
  <label class="tg">Medidas em cm <input type="checkbox" id="t-dims" checked></label>
  <label class="tg">Isqueiro para escala <input type="checkbox" id="t-ref"></label>
  <label class="tg">Girar sozinho <input type="checkbox" id="t-spin"></label>
- <h2>Resina</h2>
- <label class="sl" for="s-hits">Tragadas desde a última limpeza<output id="o-hits">0 tragadas</output><input id="s-hits" type="range" min="0" max="150" step="1" value="0"></label>
- <p class="note" id="dirt-note"></p>
+ <div id="sec-resina">
+  <h2>Resina</h2>
+  <label class="sl" for="s-hits">Tragadas desde a última limpeza<output id="o-hits">0 tragadas</output><input id="s-hits" type="range" min="0" max="150" step="1" value="0"></label>
+  <p class="note" id="dirt-note"></p>
+ </div>
+ <div id="sec-queda">
+  <h2>Resistência a quedas</h2>
+  <div class="pisos" id="pisos" role="group" aria-label="Piso"></div>
+  <label class="sl" for="s-ang" id="row-ang" hidden>Ângulo ao soltar<output id="o-ang">0° · em pé</output><input id="s-ang" type="range" min="0" max="180" step="5" value="0"></label>
+  <div id="q-ultima" hidden></div>
+  <div id="queda-info"></div>
+  <button id="go-queda" class="go-queda">Abrir o teste de queda</button>
+ </div>
  <details id="adj">
   <summary>Ajustar medidas</summary>
   <div id="sliders"></div>
@@ -42,6 +52,8 @@
 <nav class="dock" aria-label="Vistas">
  <button id="puff" class="puff" aria-pressed="false"><span>Simular tragada</span><b id="puff-n" class="badge" title="tragadas desde a última limpeza" hidden></b></button>
  <button id="clean" class="clean" disabled>Limpar</button>
+ <button id="fix" class="fix" disabled hidden>Consertar</button>
+ <button id="rec" hidden>Recolocar em pé</button>
  <button data-view="iso" class="on">3/4</button>
  <button data-view="front">Frente</button>
  <button data-view="side">Lado</button>

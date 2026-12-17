@@ -12,6 +12,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { makeSmoke, smokeMaterial } from './fumaca.js';
+import { propriedades, analisar, limiteNaPose, energiaLimite, chanceQuebra, razaoPara, CorpoRigido, Estilhacos, PISOS, texturaPiso, mascaraRedonda } from './queda.js';
 import { makeResina, filmeTorno, uniformesSujeira, vidroSujo, estagio, estagioCurto, FIM_DEPOSITO, MAX_TRAGADAS, pontosUH } from './resina.js';
 
 /* ============================================================
@@ -101,7 +102,8 @@ const BONGS = { ...MANUAIS, ...IMPORTADOS };
 Object.values(BONGS).forEach(b => { if (b.base.perfil && !b.base.diametroCm) b.base.diametroCm = 2 * Math.max(...b.base.perfil.map(p => p[0])); });
 const IDS = Object.keys(BONGS);
 let mode = 'single';
-let currentId = IDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : IDS[0];
+const hash0 = decodeURIComponent(location.hash.slice(1)).replace(/^queda\/?/, '');
+let currentId = IDS.includes(hash0) ? hash0 : IDS[0];
 let spec = structuredClone(BONGS[currentId]);
 const selected = new Set(); // no Comparar começa com a categoria do modelo aberto
 const startView = 'iso';
@@ -386,7 +388,7 @@ function makeBong(s) {
  const parts = { water: new THREE.Group(), cubes: new THREE.Group(), dims: new THREE.Group(), tags: new THREE.Group() };
  group.add(core, parts.water, parts.cubes, parts.dims, parts.tags);
  const sujo = uniformesSujeira(), vidros = new Map(); // cada bong tem seu vidro, que perde o brilho onde suja
- const meu = mat => { if (!mat.userData.vidro) return mat; if (!vidros.has(mat)) vidros.set(mat, vidroSujo(mat, sujo)); return vidros.get(mat); };
+ const meu = mat => { if (!mat.userData.vidro) return mat; if (!vidros.has(mat)) { const v = vidroSujo(mat, sujo); v.userData.base = mat; vidros.set(mat, v); } return vidros.get(mat); };
  const add = (geo, mat, fn) => { const m = new THREE.Mesh(geo, meu(mat)); fn && fn(m); core.add(m); return m; };
  const w = s.paredeMm / 10, H = s.alturaCm;
  const col = p => !!s.cor && (s.colorir || []).includes(p);
@@ -490,7 +492,7 @@ function makeBong(s) {
  if (J.tipo === 'lateral') {
   const pts = J.caminho.map(([x, y]) => V3(x, y, 0));
   const tr = J.raioTuboCm || J.diametroMm / 20 + 0.15;
-  add(new THREE.TubeGeometry(bentPath(pts, tr * 1.15), 120, tr, 24), innerGlass);
+  add(new THREE.TubeGeometry(bentPath(pts, tr * 1.15), 120, tr, 24), innerGlass, m => { m.userData.peca = 'o braço da junta'; });
   fx.arm = { pts: pts.map(p => p.clone()), r: tr };
   if (J.ramal) add(new THREE.TubeGeometry(bentPath(J.ramal.map(([x, y]) => V3(x, y, 0)), tr), 40, tr * 0.8, 20), innerGlass);
   if (J.fendas) { // percolador inline: fendas no trecho indicado
@@ -499,7 +501,7 @@ function makeBong(s) {
   }
   const last = pts[pts.length - 1], prev = pts[pts.length - 2];
   dir = last.clone().sub(prev).normalize();
-  add(glassTube(1.8, J.diametroMm / 20 + 0.3, 0.3), frosted, m => { m.position.copy(last); orientAlong(m, dir); });
+  add(glassTube(1.8, J.diametroMm / 20 + 0.3, 0.3), frosted, m => { m.position.copy(last); orientAlong(m, dir); m.userData.peca = 'a junta'; });
   mouth = last.clone().addScaledVector(dir, 1.8);
   // resina no braço: da junta até a câmara, mais escura logo depois de cada curva (impacto)
   const ap = pts.slice().reverse(), braco = [no(mouth, J.diametroMm / 20, 0.7, 0.03)];
@@ -513,7 +515,7 @@ function makeBong(s) {
   cadeia(braco, { parede: 0.12 });
   if (J.ramal) cadeia(J.ramal.map(([x, y], i) => no(V3(x, y, 0), tr * 0.78, 0.55, 0.16 + 0.04 * i)), { parede: 0.1 });
   if (J.suporteCm) add(new THREE.CylinderGeometry(0.35, 0.35, last.x - s.base.diametroCm / 2, 16), glass, m => {
-   m.rotation.z = Math.PI / 2; m.position.set((last.x + s.base.diametroCm / 2) / 2, J.suporteCm, 0);
+   m.rotation.z = Math.PI / 2; m.position.set((last.x + s.base.diametroCm / 2) / 2, J.suporteCm, 0); m.userData.peca = 'o suporte do braço';
   });
   sr = J.diametroMm / 20 * 0.8;
  } else {
@@ -530,9 +532,9 @@ function makeBong(s) {
   } else {
    const jointR = J.diametroMm / 20 + w;
    const start = V3(rj - w * 0.6, jy, 0);
-   add(glassTube(J.comprimentoCm, jointR, w), glass, m => { m.position.copy(start); orientAlong(m, dir); });
+   add(glassTube(J.comprimentoCm, jointR, w), glass, m => { m.position.copy(start); orientAlong(m, dir); m.userData.peca = 'a junta'; });
    mouth = start.clone().addScaledVector(dir, J.comprimentoCm);
-   if (J.tipo !== 'fixa') add(glassTube(1.6, jointR - w * 0.15, w * 0.6), frosted, m => { m.position.copy(mouth).addScaledVector(dir, -1.6); orientAlong(m, dir); });
+   if (J.tipo !== 'fixa') add(glassTube(1.6, jointR - w * 0.15, w * 0.6), frosted, m => { m.position.copy(mouth).addScaledVector(dir, -1.6); orientAlong(m, dir); m.userData.peca = 'a junta'; });
    sr = dsR * 0.8;
   }
   // downstem reto até perto do fundo
@@ -655,9 +657,9 @@ function makeBong(s) {
   ...bezier(V(bw - 2 * lip, bh), V(bw - wb, bh * 0.6), V(hole + 0.1, bh * 0.45), V(hole, bh * 0.25), 10),
   V(hole, Math.min(0.4, bh * 0.2)), V(Math.max(0.05, sr - wb * 0.8), Math.min(0.3, bh * 0.15)), V(Math.max(0.05, sr - wb * 0.8), -stem), V(sr, -stem)];
  const inset = J.tipo === 'borracha' ? 0 : Math.min(0.8, bh * 0.25);
- const bowl = add(new THREE.LatheGeometry(bp, 64), glass, m => { m.position.copy(mouth).addScaledVector(dir, inset); orientAlong(m, dir); });
+ const bowl = add(new THREE.LatheGeometry(bp, 64), glass, m => { m.position.copy(mouth).addScaledVector(dir, inset); orientAlong(m, dir); m.userData.peca = 'o bowl'; });
  const kr = Math.min(0.55, bw * 0.3);
- add(new THREE.SphereGeometry(kr, 24, 16), glass, m => { m.position.copy(bowl.position).addScaledVector(dir, bh * 0.55).add(V3(0, 0, bw + kr * 0.6)); });
+ add(new THREE.SphereGeometry(kr, 24, 16), glass, m => { m.position.copy(bowl.position).addScaledVector(dir, bh * 0.55).add(V3(0, 0, bw + kr * 0.6)); m.userData.peca = 'o bowl'; });
  fx.bowl = { pos: bowl.position.clone(), dir: dir.clone(), bw, bh, stem, hole, sr };
  { // bowl: carvão e resina densa do fogo até o furo e a haste
   const O = bowl.position, pb = k => O.clone().addScaledVector(dir, k), rh = Math.max(0.05, sr - wb * 0.8);
@@ -670,7 +672,7 @@ function makeBong(s) {
 
  // sombra suave
  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobMap, transparent: true, depthWrite: false }));
- shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02; shadow.scale.set(Rb * 4.4, Rb * 4.4, 1); group.add(shadow);
+ shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02; shadow.scale.set(Rb * 4.4, Rb * 4.4, 1); group.add(shadow); parts.sombra = shadow;
 
  // cotas (modo um modelo)
  const box = new THREE.Box3().setFromObject(core);
@@ -690,7 +692,7 @@ function makeBong(s) {
  // etiquetas do modo comparação
  const tn = label(s.curto, 'name'); tn.position.set(0, 0, Rb + 3); parts.tags.add(tn);
  const th = label(`${fmt(H)} cm`); th.position.set(0, H + 1.4, 0); parts.tags.add(th);
- return { group, core, parts, box, spec: s };
+ return { group, core, parts, box, spec: s, fx };
 }
 
 function addDim(g, a, b, text, kind, floorZ = 0) {
@@ -729,8 +731,9 @@ function rebuild() {
  stageGroup.traverse(o => { if (o.isCSS2DObject) o.element.remove(); });
  bongs.forEach(b => b.parts.resina.dispose());
  stageGroup.clear();
- const ids = mode === 'single' ? [currentId] : IDS.filter(id => selected.has(id));
- const list = mode === 'single' ? [spec] : ids.map(id => structuredClone(BONGS[id]));
+ cacos.limpar(); Q.corpo = null; Q.P = null; Q.an = null; Q.segura = null; Q.estado = 'parado';
+ const ids = mode === 'compare' ? IDS.filter(id => selected.has(id)) : [currentId];
+ const list = mode === 'compare' ? ids.map(id => structuredClone(BONGS[id])) : [spec];
  bongs = list.map((s, i) => Object.assign(makeBong(s), { id: ids[i] }));
  const gap = 6;
  let x = 0;
@@ -747,9 +750,18 @@ function rebuild() {
  lighter.position.set(all.min.x - (mode === 'compare' ? 4 : 5), 0, 2.5);
  controls.minDistance = Math.max(3, maxH * 0.3);
  controls.maxDistance = Math.max(maxH, focus.W) * 6 + 40;
+ if (mode === 'queda') { // enquadra do chão até umas 3 alturas do bong, para ter espaço de levantar
+  const Hv = Math.max(90, maxH * 2.7);
+  focus = { cx: 0, cy: Hv * 0.4, H: Hv * 0.62, W: 40 };
+  controls.maxDistance = 900;
+ }
+ patch.visible = sombraQ.visible = mode === 'queda';
+ regua.visible = false;
+ bongs.forEach(b => { b.parts.sombra.visible = mode !== 'queda'; });
  applyToggles();
  renderInfo();
  renderSujeira();
+ agendaAnalise();
 }
 
 /* ---------------- painéis ---------------- */
@@ -773,7 +785,8 @@ function renderModels() {
   const ids = idsOf(c.id), n = ids.filter(id => selected.has(id)).length, on = c.id === openCat;
   const has = !cmp && ids.includes(currentId);
   return `<button data-cat="${c.id}" class="${on ? 'on' : ''}${has ? ' has' : ''}" aria-expanded="${on}" title="${c.faixa}"><b>${c.nome}</b><span>${cmp ? `${n}/${ids.length}` : ids.length}</span></button>`;
- }).join('') + `<button class="cmp ${cmp ? 'on' : ''}" id="cmp" aria-pressed="${cmp}"><b>Comparar</b><span>lado a lado</span></button>`;
+ }).join('') + `<button class="cmp ${cmp ? 'on' : ''}" id="cmp" aria-pressed="${cmp}"><b>Comparar</b><span>lado a lado</span></button>`
+  + `<button class="cmp qd ${mode === 'queda' ? 'on' : ''}" id="qbtn" aria-pressed="${mode === 'queda'}"><b>Queda</b><span>quebra ou não?</span></button>`;
  nav.classList.toggle('multi', cmp);
  nav.setAttribute('aria-label', 'Modelos ' + CATS.find(c => c.id === openCat).nome.toLowerCase());
  nav.innerHTML = idsOf(openCat).map(id => {
@@ -787,15 +800,24 @@ function renderModels() {
   if (cmp) {
    if (selected.has(id)) { if (selected.size > 1) selected.delete(id); } else selected.add(id);
    renderModels(); rebuild(); view('iso');
-  } else location.hash = id;
+  } else location.hash = mode === 'queda' ? 'queda/' + id : id;
  }));
  T('cmp').addEventListener('click', () => { location.hash = cmp ? currentId : 'comparar'; });
+ T('qbtn').addEventListener('click', () => { location.hash = mode === 'queda' ? currentId : 'queda/' + currentId; });
 }
 
 function renderInfo() {
- const cmp = mode === 'compare';
+ const cmp = mode === 'compare', qd = mode === 'queda';
  T('adj').hidden = cmp;
- T('v-close').hidden = cmp;
+ T('v-close').hidden = cmp || qd;
+ T('puff').hidden = T('clean').hidden = T('sec-resina').hidden = qd;
+ T('fix').hidden = T('rec').hidden = T('row-ang').hidden = T('q-ultima').hidden = !qd;
+ T('sec-queda').hidden = cmp;
+ ['t-dims', 't-ref', 't-spin'].forEach(id => { T(id).closest('label').hidden = qd; });
+ T('go-queda').hidden = qd;
+ T('hint').textContent = qd ? 'Arraste o bong para levantar e solte · arraste o fundo para girar a câmera · role para zoom'
+  : 'Arraste para girar · role para zoom · botão direito ou dois dedos para mover';
+ if (qd && puff) stopPuff(true);
  T('row-ice').style.display = bongs.some(b => b.spec.gelo) ? '' : 'none';
  if (cmp) {
   T('title').textContent = 'Comparação lado a lado';
@@ -806,8 +828,8 @@ function renderInfo() {
   return;
  }
  const s = spec;
- T('title').textContent = s.nome;
- T('subtitle').textContent = s.descricao;
+ T('title').textContent = qd ? 'Teste de queda' : s.nome;
+ T('subtitle').textContent = qd ? `${s.nome} · arraste para cima e solte. Gravidade da Terra, 9,81 m/s²` : s.descricao;
  const percs = s.percs || [];
  const rows = [
   ['Altura', `${fmt(s.alturaCm)} cm`], ['Vidro', `${fmt(s.paredeMm)} mm`],
@@ -818,6 +840,7 @@ function renderInfo() {
  rows.push(['Junta', s.junta.tipo === 'borracha' ? 'borracha' : `${fmt(s.junta.diametroMm)} mm`]);
  T('specs').innerHTML = rows.map(([k, v]) => `<div class="chip"><b>${v}</b><span>${k}</span></div>`).join('');
  const o = BONGS[currentId];
+ if (qd) { T('note').textContent = 'Cada impacto sorteia o resultado com a chance calculada: perto do limite, às vezes aguenta e às vezes quebra, como na vida real.'; return; }
  T('note').textContent = o.fonte + ' ';
  const a = document.createElement('a'); a.href = o.anuncio; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Ver anúncio';
  T('note').append(a);
@@ -875,17 +898,18 @@ function applyToggles() {
   show(parts.dims, on('t-dims') && mode === 'single');
   show(parts.tags, on('t-dims') && mode === 'compare');
  });
- show(lighter, on('t-ref'));
+ show(lighter, on('t-ref') && mode !== 'queda');
  controls.autoRotate = on('t-spin');
 }
 ['t-water', 't-ice', 't-dims', 't-ref', 't-spin'].forEach(id => T(id).addEventListener('change', applyToggles));
+T('t-water').addEventListener('change', () => { Q.P = null; agendaAnalise(true); }); // a água muda o peso
 T('reset-dims').addEventListener('click', () => { spec = structuredClone(BONGS[currentId]); renderSliders(); rebuild(); });
 T('menu').addEventListener('click', () => T('panel').classList.toggle('open'));
 
 function route(instant) {
- const h = location.hash.slice(1);
+ const h = decodeURIComponent(location.hash.slice(1));
  if (h === 'comparar') { mode = 'compare'; if (!selected.size) idsOf(openCat).forEach(id => selected.add(id)); }
- else { mode = 'single'; if (BONGS[h]) currentId = h; openCat = catOf(currentId); spec = structuredClone(BONGS[currentId]); T('t-ref').checked = !!spec.escala; renderSliders(); }
+ else { const qd = h.startsWith('queda'), id = qd ? h.slice(6) : h; mode = qd ? 'queda' : 'single'; if (BONGS[id]) currentId = id; openCat = catOf(currentId); spec = structuredClone(BONGS[currentId]); T('t-ref').checked = !!spec.escala; renderSliders(); }
  renderModels(); rebuild(); view('iso', instant);
 }
 addEventListener('hashchange', () => route());
@@ -1032,6 +1056,239 @@ sHits.addEventListener('input', () => {
  renderSujeira();
 });
 
+/* ---------------- quedas: análise no painel e playground (#queda) ---------------- */
+const Q = { piso: 'porcelanato', P: null, an: null, corpo: null, estado: 'parado', ang: 0, segura: null, ultima: null, timer: 0, alturaSolta: 0, primeiro: false, home: null };
+const cacos = new Estilhacos(scene);
+const fixBtn = T('fix'), recBtn = T('rec');
+const reduzMov = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// área de queda com o piso escolhido, sumindo nas bordas
+const PATCH = 110, texPiso = {};
+const patch = new THREE.Mesh(new THREE.CircleGeometry(PATCH, 96), new THREE.MeshStandardMaterial({
+ transparent: true, alphaMap: mascaraRedonda(), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10
+}));
+patch.rotation.x = -Math.PI / 2; patch.position.y = 0.015; patch.visible = false; scene.add(patch);
+function aplicaPiso() {
+ const m = patch.material;
+ m.map = texPiso[Q.piso] || (texPiso[Q.piso] = texturaPiso(Q.piso, PATCH * 2));
+ m.roughness = { porcelanato: 0.8, madeira: 0.85, tapete: 1 }[Q.piso];
+ m.envMapIntensity = { porcelanato: 0.12, madeira: 0.08, tapete: 0.02 }[Q.piso];
+ m.needsUpdate = true;
+}
+aplicaPiso();
+const sombraQ = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobMap, transparent: true, depthWrite: false }));
+sombraQ.rotation.x = -Math.PI / 2; sombraQ.position.y = 0.03; sombraQ.visible = false; scene.add(sombraQ);
+// régua: do ponto mais baixo até o chão, e a altura em que a chance de quebrar chega a 50%
+const regua = new THREE.Group(); regua.visible = false; scene.add(regua);
+const reguaMat = new THREE.LineDashedMaterial({ color: 0x7fe3ff, dashSize: 1.4, gapSize: 0.9, transparent: true, opacity: 0.9 });
+const reguaLinha = new THREE.Line(new THREE.BufferGeometry(), reguaMat);
+const limMat = new THREE.LineBasicMaterial({ color: 0xff8a73, transparent: true, opacity: 0.9 });
+const limLinha = new THREE.LineSegments(new THREE.BufferGeometry(), limMat);
+const lblAltura = label('');
+const lblLimite = new CSS2DObject(Object.assign(document.createElement('div'), { className: 'limwrap', innerHTML: '<span class="lbl lim"></span>' }));
+regua.add(reguaLinha, limLinha, lblAltura, lblLimite);
+const COR = { ok: new THREE.Color(0x7fe3ff), alerta: new THREE.Color(0xffc56b), perigo: new THREE.Color(0xff6f5e) };
+
+const cm = h => h >= 150 ? 'mais de 1,5 m' : `${Math.round(h)} cm`;
+const pct = p => p < 0.01 ? 'menos de 1%' : p > 0.99 ? 'mais de 99%' : `${Math.round(p * 100)}%`;
+const kg = g => g >= 1000 ? `${fmt(g / 1000)} kg` : `${Math.round(g)} g`;
+
+function agendaAnalise(novoCorpo) {
+ clearTimeout(Q.timer);
+ if (mode === 'compare' || !bongs[0]) { Q.an = null; renderQueda(); return; }
+ Q.timer = setTimeout(() => {
+  const b = bongs[0];
+  const trocou = !Q.P;
+  if (trocou) Q.P = propriedades(b, T('t-water').checked && b.spec.agua.nivelCm > 0);
+  Q.an = analisar(Q.P, Q.piso);
+  if (mode === 'queda' && (trocou || novoCorpo || !Q.corpo)) preparaCorpo();
+  renderQueda();
+ }, 120);
+}
+
+function preparaCorpo() {
+ cacos.limpar();
+ const b = bongs[0]; if (!b || !Q.P) return;
+ b.group.visible = true;
+ Q.corpo = new CorpoRigido(Q.P);
+ Q.corpo.pousar(new THREE.Quaternion(), 0, 0); Q.corpo.dorme = true;
+ Q.corpo.aoImpacto = aoImpacto;
+ Q.corpo.aplicar(b.group);
+ const o = new THREE.Object3D(); Q.corpo.aplicar(o); o.updateMatrix(); Q.home = o.matrix.clone();
+ Q.estado = 'parado'; Q.segura = null;
+ renderBotoesQueda();
+}
+
+function renderBotoesQueda() {
+ const quebrado = Q.estado === 'quebrado';
+ fixBtn.disabled = !quebrado; fixBtn.classList.toggle('pulse', quebrado);
+ recBtn.disabled = quebrado || Q.estado === 'consertando';
+}
+
+function renderQueda() {
+ T('pisos').innerHTML = Object.entries(PISOS).map(([k, p]) => `<button data-piso="${k}" class="${k === Q.piso ? 'on' : ''}" aria-pressed="${k === Q.piso}">${p.nome}</button>`).join('');
+ T('pisos').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  Q.piso = b.dataset.piso; aplicaPiso();
+  if (Q.P) Q.an = analisar(Q.P, Q.piso);
+  renderQueda();
+ }));
+ const box = T('queda-info'), an = Q.an, P = Q.P;
+ if (!an) { box.innerHTML = '<p class="note">Calculando…</p>'; return; }
+ const lo = razaoPara(0.1), hi = razaoPara(0.9), piso = PISOS[Q.piso].nome.toLowerCase();
+ box.innerHTML = `<div class="qd-big"><b>${cm(an.minimo)}</b><span>de queda já dão 50% de chance de quebrar, no pior jeito de cair, em ${piso}</span></div>`
+  + an.casos.map(c => `<div class="qd-row"><span>${c.nome}<small>bate ${c.zona.nome}</small></span><b>${cm(c.h50)}</b><small>${cm(c.h50 * lo)} a ${cm(c.h50 * hi)}</small></div>`).join('')
+  + `<div class="qd-row"><span>Tombar parado<small>${an.tombar.zona ? 'bate ' + an.tombar.zona.nome : 'de pé, sem queda'}</small></span><b>${pct(an.tombar.p)}</b><small>de chance de quebrar</small></div>`
+  + `<p class="note">Peso estimado: ${kg(P.massaVidro)} de vidro${P.massaAgua > 1 ? ` + ${kg(P.massaAgua)} de água` : ''}. Os números são uma estimativa de um modelo físico simplificado de impacto no vidro borossilicato, não um ensaio de laboratório. A faixa vai de 10% a 90% de chance de quebrar.</p>`;
+ if (mode === 'queda') {
+  const s = spec;
+  T('specs').innerHTML = [['Altura', `${fmt(s.alturaCm)} cm`], ['Vidro', `${fmt(s.paredeMm)} mm`], ['Peso', kg(P.massa)], ['Limite (50%)', cm(an.minimo)], ['Piso', PISOS[Q.piso].nome]]
+   .map(([k, v]) => `<div class="chip"><b>${v}</b><span>${k}</span></div>`).join('');
+ }
+}
+
+function corAgua() { return new THREE.Color(0xa9dcef).lerp(new THREE.Color(0x8c5a22), Math.min(1, nDe(currentId) / 80)); }
+
+function aoImpacto(E, c, ponto, vn) {
+ const U = energiaLimite(c.zona, Q.piso, Q.corpo.q), p = chanceQuebra(E, U);
+ if (p < 0.005 && !Q.primeiro) return false; // quiques leves não contam
+ const quebra = Math.random() < p;
+ const r = { altura: Q.alturaSolta, v: vn / 100, E, p, zona: c.zona.nome, quebra, quique: !Q.primeiro };
+ Q.primeiro = false; Q.ultima = r;
+ mostraLegenda(quebra ? `Quebrou! Bateu ${r.zona} a ${fmt(r.v)} m/s · a chance era de ${pct(p)}`
+  : `${r.quique ? 'Quicou e aguentou' : 'Aguentou'} · bateu ${r.zona} a ${fmt(r.v)} m/s · chance de quebrar: ${pct(p)}`);
+ renderUltima();
+ if (quebra) quebrar(E, ponto);
+ return quebra;
+}
+function renderUltima() {
+ const r = Q.ultima, el = T('q-ultima');
+ if (!r) { el.innerHTML = ''; return; }
+ el.innerHTML = `<h2>Última queda</h2><div class="qd-res ${r.quebra ? 'mal' : 'bem'}"><b>${r.quebra ? 'Quebrou' : 'Aguentou'}</b><span>${r.quique ? 'num quique' : 'de ' + cm(r.altura)}</span></div>`
+  + `<div class="qd-row"><span>Impacto</span><b>${fmt(r.v)} m/s</b><small>${fmt(r.v * 3.6)} km/h</small></div>`
+  + `<div class="qd-row"><span>Energia<small>bateu ${r.zona}</small></span><b>${fmt(r.E)} J</b><small>chance ${pct(r.p)}</small></div>`;
+}
+
+function quebrar(E, ponto) {
+ const b = bongs[0], c = Q.corpo;
+ b.group.updateMatrixWorld(true);
+ const agua = Q.P.massaAgua > 1 ? { volume: Q.P.massaAgua, centro: c.x.clone().setY(Math.max(1, ponto.y)), cor: corAgua() } : null;
+ cacos.quebrar({ core: b.core, group: b.group, impacto: ponto, energia: E, corpo: c, w: spec.paredeMm / 10, H: spec.alturaCm, agua });
+ b.group.visible = false;
+ Q.estado = 'quebrado'; Q.segura = null;
+ renderBotoesQueda();
+}
+function consertar() {
+ if (Q.estado !== 'quebrado') return;
+ Q.estado = 'consertando'; renderBotoesQueda();
+ mostraLegenda('Consertando · cada caco volta para o seu lugar');
+ cacos.consertar(Q.home, () => { preparaCorpo(); mostraLegenda('Inteiro de novo'); }, reduzMov());
+}
+fixBtn.addEventListener('click', consertar);
+recBtn.addEventListener('click', () => { if (Q.estado !== 'quebrado' && Q.estado !== 'consertando') preparaCorpo(); });
+T('go-queda').addEventListener('click', () => { location.hash = 'queda/' + currentId; });
+const sAng = T('s-ang');
+const nomeAng = a => a === 0 ? '0° · em pé' : a === 90 ? '90° · deitado' : a === 180 ? '180° · de cabeça para baixo' : `${a}°`;
+sAng.addEventListener('input', () => { Q.ang = parseInt(sAng.value, 10); T('o-ang').textContent = nomeAng(Q.ang); });
+
+// pegar, levantar e soltar
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function raioDe(e) {
+ const r = renderer.domElement.getBoundingClientRect();
+ ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+ ray.setFromCamera(ndc, camera); return ray;
+}
+stage.addEventListener('pointerdown', e => {
+ if (mode !== 'queda' || !Q.corpo || e.button !== 0 || !(Q.estado === 'parado' || Q.estado === 'caindo')) return;
+ const hit = raioDe(e).intersectObject(bongs[0].core, true)[0];
+ if (!hit) return;
+ e.stopPropagation(); e.preventDefault(); // não deixa o OrbitControls girar a câmera
+ const c = Q.corpo, n = camera.position.clone().sub(hit.point).setY(0).normalize();
+ Q.segura = {
+  plano: new THREE.Plane().setFromNormalAndCoplanarPoint(n, hit.point), eixo: n, id: e.pointerId,
+  local: hit.point.clone().sub(c.x).applyQuaternion(c.q.clone().invert()), alvo: hit.point.clone(), vel: new THREE.Vector3()
+ };
+ c.dorme = true; Q.estado = 'segurando'; anim = null;
+ stage.setPointerCapture(e.pointerId);
+ stage.classList.add('pegando');
+}, true);
+stage.addEventListener('pointermove', e => {
+ const S = Q.segura; if (!S || e.pointerId !== S.id) return;
+ const p = raioDe(e).ray.intersectPlane(S.plano, new THREE.Vector3());
+ if (p) S.alvo.copy(p);
+});
+const soltar = e => {
+ const S = Q.segura; if (!S || (e && e.pointerId !== S.id)) return;
+ Q.segura = null; stage.classList.remove('pegando');
+ if (Q.estado !== 'segurando') return;
+ const c = Q.corpo;
+ c.v.copy(S.vel).clampLength(0, 350); c.w.set(0, 0, 0);
+ Q.alturaSolta = c.x.y + c.baixo();
+ c.dorme = false; c.parado = 0; c.emContato.clear();
+ Q.primeiro = Q.alturaSolta > 0.5;
+ Q.estado = 'caindo';
+};
+stage.addEventListener('pointerup', soltar);
+stage.addEventListener('pointercancel', soltar);
+
+function segurar(dt) {
+ const S = Q.segura, c = Q.corpo;
+ const qAlvo = new THREE.Quaternion().setFromAxisAngle(S.eixo, -THREE.MathUtils.degToRad(Q.ang));
+ c.q.slerp(qAlvo, 1 - Math.exp(-9 * dt));
+ const des = S.alvo.clone().sub(S.local.clone().applyQuaternion(c.q)), prev = c.x.clone();
+ c.x.lerp(des, 1 - Math.exp(-20 * dt));
+ const low = c.baixo();
+ c.x.y = THREE.MathUtils.clamp(c.x.y, -low, 400 - low); // do chão até 4 m
+ if (dt > 0) S.vel.lerp(c.x.clone().sub(prev).divideScalar(dt), 1 - Math.exp(-12 * dt));
+ c.aplicar(bongs[0].group);
+}
+
+function atualizaRegua() {
+ const c = Q.corpo, mostra = Q.estado === 'segurando' || (Q.estado === 'caindo' && Q.primeiro);
+ regua.visible = mostra;
+ [lblAltura, lblLimite].forEach(l => { l.element.style.display = mostra ? '' : 'none'; });
+ if (!mostra) return;
+ let low = null, ly = Infinity; const r = new THREE.Vector3();
+ Q.P.contato.forEach(k => { r.copy(k.r).applyQuaternion(c.q).add(c.x); if (r.y < ly) { ly = r.y; low = r.clone(); } });
+ const h = Math.max(0, ly), lim = limiteNaPose(Q.P, c.q, Q.piso).h50;
+ reguaLinha.geometry.setFromPoints([V3(low.x, 0, low.z), V3(low.x, h, low.z)]); reguaLinha.computeLineDistances();
+ const cor = h < lim * razaoPara(0.1) ? COR.ok : h < lim ? COR.alerta : COR.perigo;
+ reguaMat.color.copy(cor);
+ lblAltura.position.set(low.x + 1.2, h / 2, low.z);
+ lblAltura.element.textContent = `${Math.round(h)} cm`;
+ lblAltura.element.style.color = '#' + cor.getHexString(); lblAltura.element.style.borderColor = `#${cor.getHexString()}66`;
+ const vis = lim < 420 && Q.estado === 'segurando';
+ limLinha.visible = vis; lblLimite.element.style.display = vis ? '' : 'none';
+ if (vis) {
+  limLinha.geometry.setFromPoints([V3(low.x - 6, lim, low.z), V3(low.x + 6, lim, low.z)]);
+  lblLimite.position.set(low.x - 6.5, lim, low.z); // o texto fica à esquerda do traço (CSS)
+  lblLimite.element.firstChild.textContent = `50% de chance de quebrar · ${Math.round(lim)} cm`;
+ }
+}
+function atualizaSombra() {
+ const c = Q.corpo; if (!c) return;
+ const b = bongs[0], h = Math.max(0, c.x.y + c.baixo()), R = footD(b.spec) / 2;
+ sombraQ.visible = b.group.visible;
+ sombraQ.position.set(c.x.x, 0.03, c.x.z);
+ sombraQ.scale.setScalar(R * 4.4 * (1 + h / 60));
+ sombraQ.material.opacity = 1 / (1 + h / 25);
+}
+function stepQueda(dt) {
+ if (mode !== 'queda') return;
+ cacos.update(dt);
+ if (!Q.corpo) return;
+ if (Q.estado === 'segurando' && Q.segura) segurar(dt);
+ else if (Q.estado === 'caindo') {
+  Q.corpo.passo(dt, Q.piso);
+  if (Q.estado === 'caindo') {
+   Q.corpo.aplicar(bongs[0].group);
+   if (Q.corpo.dorme) {
+    Q.estado = 'parado';
+    if (Q.primeiro) { Q.primeiro = false; mostraLegenda('Aguentou · a queda foi curta demais para machucar o vidro'); }
+   }
+  }
+ }
+ atualizaRegua(); atualizaSombra();
+}
+
 /* ---------------- texturas auxiliares ---------------- */
 function gradientTexture() {
  const c = document.createElement('canvas'); c.width = 16; c.height = 512;
@@ -1062,6 +1319,7 @@ function frame(now) {
  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
  stepPuff(dt);
  atualizaResina(dt, now);
+ stepQueda(dt);
  if (anim) {
   const k = ease(Math.min(1, (now - anim.t0) / anim.dur));
   camera.position.lerpVectors(anim.from.p, anim.to.p, k);
