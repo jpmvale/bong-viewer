@@ -42,3 +42,31 @@ conta a partir do fundo do corpo (antes era a partir do chão; só muda modelos 
 - Larguras por proporção erram uns 10–15%.
 - Formatos fora do gerador viram aproximação: a câmara em pera do RedFire 29 virou cone, o gancho do Andurá Mini virou uma curva de 80°.
 - Pinças de gelo aparecem como um anel saliente, não como amassados.
+
+## Rodada 2 (17/12/2026): mais vendidos acima de R$ 150
+
+O ranking oficial da categoria quase não tem bong de vidro acima de R$ 150, então a fonte foi a busca
+"bong vidro" na categoria Bongs para Narguilés com preço a partir de R$ 150, ordenada pelo selo de
+vendidos (+1000, +100, +50, +25). Ficaram de fora: Andurá 1103, Gosesh Prime e Matrix Barrel (já no
+catálogo), variações de cor do mesmo produto (Tree verde, Matrix verde), o "The Best" (mesmo produto do
+Dupla Função 18) e um nail de quartzo.
+
+| Modelo | Preço | Formato |
+|---|---|---|
+| Andurá 28 | R$ 155 | beaker, pinças, junta 18 mm |
+| Andurá Carretel | R$ 178 | perfil em carretel, bocal curvo âmbar, braço lateral |
+| Boss 32 | R$ 399 | câmara, honeycomb + tree 8 braços, vidro 6 mm |
+| Matrix Azul 22 | R$ 225 | câmara, matrix no fundo, pescoço curvo |
+| Tree Azul 28 | R$ 249 | beaker, tree 6 braços no tubo |
+| Ovni 26 | R$ 259 | perfil beaker + câmara, percolador ovni, cúpula |
+| Dupla Função 18 | R$ 199 | perfil em sino, matrix, pescoço curvo |
+| Coração 21 | R$ 223 | coração extrudado sobre pé, rosa |
+| Dupla Função 15 | R$ 199 | perfil em sino, pescoço curvo |
+| Recycler 20 | R$ 159 | bulbo sobre pé, tubo inline (circuito simplificado) |
+
+Recursos novos no gerador: `base.formato: 'perfil'` (contorno livre suavizado) e `'coracao'`
+(extrusão; único formato que não é de revolução), `base.corteCorCm`, percs `honeycomb`, `ovni` e
+`cupula`, `junta.ramal` e `junta.fendas`, `colorir` com `perc`, `corpo` e `fundo`.
+
+Limites desta rodada: o recycler perdeu o laço de retorno; as bolinhas decorativas do Dupla Função 15
+ficaram de fora; a profundidade do coração é chute; no Carretel o anúncio dá base de 7 cm e a foto, 5,4 cm.
