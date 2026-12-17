@@ -100,7 +100,7 @@ const IDS = Object.keys(BONGS);
 let mode = 'single';
 let currentId = IDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : IDS[0];
 let spec = structuredClone(BONGS[currentId]);
-const selected = new Set(IDS);
+const selected = new Set(); // no Comparar começa com a categoria do modelo aberto
 const startView = 'iso';
 
 /* ---------------- renderer, cena, câmera ---------------- */
@@ -584,21 +584,39 @@ const T = id => document.getElementById(id);
 const baseName = s => s.base.pe ? 'Pé' : ({ beaker: 'Base', camara: 'Pé', bulbo: 'Bulbo' })[s.base.formato];
 const footD = s => s.base.pe ? s.base.pe.diametroCm : s.base.diametroCm;
 
+/* categorias por altura: a lista inteira não cabe na tela */
+const CATS = [
+ { id: 'pequenos', nome: 'Pequenos', faixa: 'até 18 cm', ok: h => h < 18 },
+ { id: 'medios', nome: 'Médios', faixa: '18 a 30 cm', ok: h => h >= 18 && h < 30 },
+ { id: 'grandes', nome: 'Grandes', faixa: '30 cm ou mais', ok: h => h >= 30 }
+];
+const catOf = id => CATS.find(c => c.ok(BONGS[id].alturaCm)).id;
+const idsOf = cat => IDS.filter(id => catOf(id) === cat).sort((a, b) => BONGS[a].alturaCm - BONGS[b].alturaCm);
+let openCat = catOf(currentId);
+
 function renderModels() {
- const nav = T('models');
- nav.classList.toggle('multi', mode === 'compare');
- nav.innerHTML = IDS.map(id => {
-  const b = BONGS[id], on = mode === 'compare' ? selected.has(id) : id === currentId;
+ const nav = T('models'), cmp = mode === 'compare';
+ T('cats').innerHTML = CATS.map(c => {
+  const ids = idsOf(c.id), n = ids.filter(id => selected.has(id)).length, on = c.id === openCat;
+  const has = !cmp && ids.includes(currentId);
+  return `<button data-cat="${c.id}" class="${on ? 'on' : ''}${has ? ' has' : ''}" aria-expanded="${on}" title="${c.faixa}"><b>${c.nome}</b><span>${cmp ? `${n}/${ids.length}` : ids.length}</span></button>`;
+ }).join('') + `<button class="cmp ${cmp ? 'on' : ''}" id="cmp" aria-pressed="${cmp}"><b>Comparar</b><span>lado a lado</span></button>`;
+ nav.classList.toggle('multi', cmp);
+ nav.setAttribute('aria-label', 'Modelos ' + CATS.find(c => c.id === openCat).nome.toLowerCase());
+ nav.innerHTML = idsOf(openCat).map(id => {
+  const b = BONGS[id], on = cmp ? selected.has(id) : id === currentId;
   return `<button data-id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}"><b>${b.curto}</b><span>${fmt(b.alturaCm)} cm · ${fmt(b.paredeMm)} mm</span></button>`;
- }).join('') + `<button class="cmp ${mode === 'compare' ? 'on' : ''}" id="cmp" aria-pressed="${mode === 'compare'}"><b>Comparar</b><span>lado a lado</span></button>`;
+ }).join('');
+ nav.scrollLeft = 0;
+ T('cats').querySelectorAll('button[data-cat]').forEach(b => b.addEventListener('click', () => { openCat = b.dataset.cat; renderModels(); }));
  nav.querySelectorAll('button[data-id]').forEach(b => b.addEventListener('click', () => {
   const id = b.dataset.id;
-  if (mode === 'compare') {
+  if (cmp) {
    if (selected.has(id)) { if (selected.size > 1) selected.delete(id); } else selected.add(id);
    renderModels(); rebuild(); view('iso');
   } else location.hash = id;
  }));
- T('cmp').addEventListener('click', () => { location.hash = mode === 'compare' ? currentId : 'comparar'; });
+ T('cmp').addEventListener('click', () => { location.hash = cmp ? currentId : 'comparar'; });
 }
 
 function renderInfo() {
@@ -608,8 +626,8 @@ function renderInfo() {
  T('row-ice').style.display = bongs.some(b => b.spec.gelo) ? '' : 'none';
  if (cmp) {
   T('title').textContent = 'Comparação lado a lado';
-  T('subtitle').textContent = `${bongs.length} ${bongs.length > 1 ? 'modelos' : 'modelo'} na mesma escala real · toque nos modelos acima para incluir ou tirar`;
-  T('specs').innerHTML = bongs.map(({ spec: s }) =>
+  T('subtitle').textContent = `${bongs.length} ${bongs.length > 1 ? 'modelos' : 'modelo'} na mesma escala real · escolha a categoria e toque nos modelos para incluir ou tirar`;
+  T('specs').innerHTML = bongs.length > 5 ? '' : bongs.map(({ spec: s }) =>
    `<div class="chip"><b>${fmt(s.alturaCm)} cm</b><span>${s.curto} · vidro ${fmt(s.paredeMm)} mm · ${baseName(s).toLowerCase()} Ø ${fmt(footD(s))} cm</span></div>`).join('');
   T('note').textContent = 'Todos os modelos estão na mesma escala: 1 unidade da cena é 1 cm. Ligue o isqueiro para ter uma referência do dia a dia.';
   return;
@@ -691,8 +709,8 @@ T('menu').addEventListener('click', () => T('panel').classList.toggle('open'));
 
 function route(instant) {
  const h = location.hash.slice(1);
- if (h === 'comparar') mode = 'compare';
- else { mode = 'single'; if (BONGS[h]) currentId = h; spec = structuredClone(BONGS[currentId]); T('t-ref').checked = !!spec.escala; renderSliders(); }
+ if (h === 'comparar') { mode = 'compare'; if (!selected.size) idsOf(openCat).forEach(id => selected.add(id)); }
+ else { mode = 'single'; if (BONGS[h]) currentId = h; openCat = catOf(currentId); spec = structuredClone(BONGS[currentId]); T('t-ref').checked = !!spec.escala; renderSliders(); }
  renderModels(); rebuild(); view('iso', instant);
 }
 addEventListener('hashchange', () => route());
