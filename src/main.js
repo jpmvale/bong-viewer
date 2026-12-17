@@ -446,7 +446,7 @@ function makeBong(s) {
   const d = V3(-Math.sin(a), Math.cos(a), 0), end = pts[pts.length - 1].clone().addScaledVector(d, Le);
   pts.push(end);
   fx.neck = { pts: pts.map(p => p.clone()), end: end.clone(), dir: d.clone(), r: rt };
-  cadeia(pts.map((p, i) => no(p, rt * 0.97, i === pts.length - 1 ? 0.42 : 0.17 + 0.08 * i / pts.length, 0.86 + 0.11 * i / (pts.length - 1))), { parede: 0.12 });
+  cadeia(pts.map((p, i) => no(p, rt * 0.97, i === pts.length - 1 ? 0.1 : 0.05 - 0.02 * i / pts.length, 0.86 + 0.11 * i / (pts.length - 1))), { parede: 0.12 }); // pescoço curvo: fumaça já fria e diluída
   const mat = col('pescoco') ? tint(s.cor, true) : innerGlass;
   add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 96, rt, 28), mat);
   add(new THREE.TorusGeometry(s.bocal.diametroCm / 2 - 0.25, 0.28, 14, 48), col('bocal') ? tint(s.cor, true) : mat, m => { m.position.copy(end); orientAlong(m, d, V3(0, 0, 1)); });

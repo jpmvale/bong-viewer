@@ -19,10 +19,21 @@ houver um navegador com acesso a imagens.
 | Downstem (por dentro) e fendas | 0,7 a 1,0 | Fumaça quente e concentrada; vira piche marrom-escuro; fendas ganham crosta |
 | Braço lateral (L) | 0,6 a 0,9 | Mais na curva, onde a fumaça bate |
 | Percoladores (matrix, tree, honeycomb, ovni) | 0,55 a 0,95 | Fumaça borbulhando pela água; mais nos furos e fendas |
-| Pescoço curvo e bocal | 0,17 a 0,42 | Esfria e condensa; anel escuro dentro do bocal |
-| Pinças de gelo | +0,22 | Frio condensa resina |
-| Câmara acima da água | 0,075 | Véu fino; respingos das bolhas perto da água |
+| Pescoço curvo | 0,03 a 0,1 | Fumaça já fria e diluída |
+| Anel dentro do bocal | +0,07 | Contato com a boca |
+| Pinças de gelo | +0,08 | Frio condensa resina |
+| Câmara logo acima da água | 0,11 | Véu, mas o grosso vem dos respingos (ver abaixo) |
+| Cano de cima | 0,025 | Véu bege claro com pintinhas cor de mel esparsas |
 | Face de fora das peças internas | metade da câmara | A fumaça passa por dentro delas |
+
+## Foto de referência do dono (17/12/2026)
+
+Beaker com meses de uso: o bowl e tudo até a água sujam muito mais que o cano de cima. Logo acima
+da água, até a altura da junta, o vidro fica coberto de manchas marrom-escuras quase pretas (bolhas
+estourando), coladas umas nas outras perto da água e rareando para cima. O cano de cima fica com um
+véu bege-amarelado e pintinhas pequenas, mais claras que as manchas de baixo; uma faixa âmbar logo
+acima das pinças de gelo, resina acumulada nas pinças e um anel marrom na boca. A água fica
+laranja-amarronzada e ainda translúcida.
 
 ## Como a película aparece
 

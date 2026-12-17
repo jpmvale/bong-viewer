@@ -4,7 +4,7 @@
 
    1. Campo de depósito: uma textura 3D em volta do bong (em cm), montada a partir da
       geometria (makeBong preenche fx.camara, fx.cadeias e fx.aguas). Quatro canais:
-        R  quanto de resina gruda ali por tragada (bowl 1, downstem 0,8, perc 0,7, câmara 0,075)
+        R  quanto de resina gruda ali por tragada (bowl 1, downstem 0,8, perc 0,7, câmara 0,11 logo acima da água → 0,025 no topo)
         G  progresso no trajeto da fumaça (bowl 0 → bocal 1): quando a resina chega e, perto de 0, carvão
         B  altura em relação à água logo abaixo (±4 cm; 0,5 é a linha d'água)
         A  1 no caminho da fumaça, 0 fora. R e G vêm multiplicados por A, para a interpolação perto
@@ -32,7 +32,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 const clamp = THREE.MathUtils.clamp;
 const suave = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const FAIXA = 4;                  // cm acima e abaixo da linha d'água guardados no canal B
+const FAIXA = 8;                  // cm acima e abaixo da linha d'água guardados no canal B
 export const FIM_DEPOSITO = 7;    // s: a resina da tragada termina de assentar no bocal
 export const MAX_TRAGADAS = 150;
 
@@ -47,11 +47,15 @@ function campo(fx, box) {
  const C = fx.camara, mC = Math.min(cel, fx.w * 0.5);
  const aguas = fx.aguas.filter(a => a.y1 > a.y0 + 0.05).sort((a, b) => a.y0 - b.y0);
  const gy = fx.geloY;
- // resina seca na câmara (respingos e anel ficam por conta do shader)
- const Rc = y => 0.075
-  + (gy != null ? 0.22 * Math.exp(-(((y - gy) / 1.3) ** 2)) : 0)          // pinças de gelo: frio condensa
-  + 0.05 * suave(C.y0 + (C.y1 - C.y0) * 0.55, C.y1, y)                    // pescoço, rumo ao bocal
-  + (fx.neck ? 0 : 0.2 * Math.exp(-(((y - (fx.H - 0.8)) / 0.45) ** 2)));  // anel dentro do bocal
+ // resina seca na câmara (respingos e anel ficam por conta do shader). A fumaça sai da água quente
+ // e carregada e vai esfriando e se diluindo: o grosso fica logo acima da água e a parte de cima
+ // fica bem mais limpa (como num bong de verdade depois de muito uso)
+ const yAgua = aguas.length ? aguas[0].y1 : C.y0, vao = Math.max(1, C.y1 - yAgua);
+ const Rc = (y, h) => 0.025
+  + 0.055 * (1 - clamp((y - yAgua) / vao, 0, 1)) ** 1.5                     // cai com a altura
+  + (h != null ? 0.03 * Math.exp(-h / 2.5) : 0)                             // logo acima da água
+  + (gy != null ? 0.08 * Math.exp(-(((y - gy) / 1.3) ** 2)) : 0)          // pinças de gelo: frio condensa
+  + (fx.neck ? 0 : 0.07 * Math.exp(-(((y - (fx.H - 0.8)) / 0.45) ** 2)));  // anel dentro do bocal
  const uC = y => 0.3 + 0.62 * clamp((y - C.y0) / Math.max(1, C.y1 - C.y0), 0, 1);
  const at = (i, j, k) => i + nx * (j + ny * k);
  const b8 = v => Math.round(clamp(v, 0, 1) * 255);
@@ -64,7 +68,7 @@ function campo(fx, box) {
   const naCamara = y >= C.y0 - mC && y <= C.y1 + mC;
   const rI = C.r(clamp(y, C.y0, C.y1));
   const zMeia = C.zMeia && y < C.yCoracao ? C.zMeia : null;
-  const R = b8(h != null && h < 0 ? 0 : Rc(y)), G = b8(uC(y));
+  const R = b8(h != null && h < 0 ? 0 : Rc(y, h)), G = b8(uC(y));
   for (let k = 0; k < nz; k++) {
    const z = min.z + (k + 0.5) * cel;
    for (let i = 0; i < nx; i++) {
@@ -228,6 +232,13 @@ const FRAG_FILME = /* glsl */`
   }
   return g;
  }
+ // pinta pequena, sem vizinhos: o centro fica longe da borda da célula
+ float pinta(vec3 p, float dens) {
+  vec3 c = floor(p);
+  if (hash(c + 5.3) > dens) return 0.0;
+  vec3 o = c + 0.32 + 0.36 * vec3(hash(c + 1.7), hash(c + 9.1), hash(c + 4.4));
+  return 1.0 - smoothstep(0.55, 1.0, length(p - o) / (0.1 + 0.18 * hash(c + 2.2)));
+ }
  void main() {
   vec3 n = normalize(vN);
   vec4 d = texture(uDep, (vP + n * uDelta - uMin) / uTam);
@@ -253,11 +264,17 @@ const FRAG_FILME = /* glsl */`
   float empe = 1.0 - smoothstep(0.45, 0.85, abs(n.y));
   float lista = vruido(vec3(P.x * 7.0, P.y * 0.3, P.z * 7.0) + 9.0) * smoothstep(0.35, 0.75, vruido(P * 0.6 + 21.0));
   T += smoothstep(0.55, 0.8, lista) * empe * R * N * 0.045 * smoothstep(6.0, 35.0, N);
+  // pintinhas esparsas em toda a câmara (o cano de cima também ganha algumas), cor de mel/âmbar
+  float dF = clamp(N / 260.0, 0.0, 0.32) * step(0.005, R);
+  if (dF > 0.002 && R < 0.5) T += pinta(vP / (0.3 * uEsc), dF) * (0.35 + 0.004 * N);
   if (agua) {
-   // respingos das bolhas estourando: densos perto da água, rareando para cima
-   if (hw > -0.1 && hw < 6.0) {
-    float zona = exp(-max(hw, 0.0) / 1.6), dens = clamp(zona * N / 40.0, 0.0, 0.7);
-    if (dens > 0.003) T += gota(vP / (0.24 * uEsc), dens) * (0.16 + 0.013 * N) * (0.4 + 0.6 * zona);
+   // respingos das bolhas estourando: manchas escuras, grandes e coladas perto da água, menores e
+   // mais raras subindo (na foto de referência, meses de uso: a faixa vai da água até a junta)
+   if (hw > -0.1 && hw < 7.9) {
+    float zona = exp(-max(hw, 0.0) / (3.2 * uEsc * uEsc)); // bong pequeno: a faixa encolhe junto
+    float dG = clamp(zona * N / 30.0, 0.0, 0.8), dP = clamp(zona * N / 18.0, 0.0, 0.85);
+    if (dG > 0.003) T += gota(vP / (0.55 * uEsc) + 17.0, dG) * (0.4 + 0.035 * N) * (0.3 + 0.7 * zona);
+    if (dP > 0.003) T += gota(vP / (0.22 * uEsc), dP) * (0.25 + 0.025 * N) * (0.3 + 0.7 * zona);
    }
    // anel na linha d'água e, com muito uso, uma segunda "linha de maré"
    T += (exp(-pow((hw - 0.06) / 0.13, 2.0)) * mix(0.6, 1.4, pat)
@@ -266,7 +283,7 @@ const FRAG_FILME = /* glsl */`
   }
   // a película absorve por canal (Beer–Lambert: o azul some primeiro, por isso amarela e depois
   // escurece) e espalha pouca luz; o que está atrás aparece tingido, não coberto
-  vec3 Tr = exp(-T * ABSORVE);
+  vec3 Tr = exp(-T * (0.25 + 0.75 * smoothstep(0.3, 1.5, T)) * ABSORVE); // véu fino é bege claro, quase não filtra
   float cob = 1.0 - dot(Tr, vec3(0.3, 0.45, 0.25));
   vec3 alb = mix(VEU, MEL, smoothstep(0.1, 0.38, T));
   alb = mix(alb, AMBAR, smoothstep(0.38, 0.85, T));
@@ -390,13 +407,14 @@ const SOMA = { ...MISTURA, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
 export const pontosUH = { value: 800 }; // altura do canvas em pixels, atualizada no resize
 
 /* cor da água (Beer–Lambert): o azul é absorvido ~3,8× mais rápido que o verde no começo,
-   e a curva achata para ~1,8× quando a cinza e o piche coloidal dominam */
+   e a curva achata para ~2,5× quando a cinza e o piche coloidal dominam (continua laranja-
+   amarronzada, como na foto de referência, em vez de virar cinza) */
 // luz espalhada pela resina em suspensão: palha → âmbar → marrom (RGB linear)
-const PALHA = new THREE.Color().setRGB(0.5, 0.4, 0.1), AMBAR = new THREE.Color().setRGB(0.42, 0.2, 0.03), MARROM = new THREE.Color().setRGB(0.16, 0.08, 0.025);
+const PALHA = new THREE.Color().setRGB(0.5, 0.4, 0.1), AMBAR = new THREE.Color().setRGB(0.42, 0.2, 0.03), MARROM = new THREE.Color().setRGB(0.22, 0.085, 0.015);
 function corAgua(mat, limpa, n, D, fV) { // limpa: transmitância da água sem uso
  const tg = 0.025 * n * fV * (D / 6), k = suave(0.3, 2.5, tg);
  const base = limpa.clone().lerp(new THREE.Color(0.97, 0.98, 0.98), suave(0, 0.25, tg)); // some o tom ciano da água limpa
- mat.attenuationColor.setRGB(base.r * Math.exp(-tg * (0.44 + 0.26 * k)), base.g * Math.exp(-tg), base.b * Math.exp(-tg * (3.8 - 2 * k)));
+ mat.attenuationColor.setRGB(base.r * Math.exp(-tg * (0.44 + 0.14 * k)), base.g * Math.exp(-tg), base.b * Math.exp(-tg * (3.8 - 1.3 * k)));
  // num fundo escuro a água tingida só escurece; o que a deixa amarela é a luz que a resina espalha
  mat.emissive.copy(PALHA).lerp(AMBAR, suave(0.15, 1.2, tg)).lerp(MARROM, suave(1.2, 3.8, tg));
  mat.emissiveIntensity = 0.3 * suave(0, 0.35, tg);
