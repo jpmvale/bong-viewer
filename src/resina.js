@@ -24,6 +24,9 @@
       parede da frente da câmara.
    3. Vidro sujo (vidroSujo): a face coberta de resina perde o reflexo (resina e vidro têm quase o
       mesmo índice); sem isso o reflexo do ambiente cobre o downstem escuro com um véu cinza.
+   Limpeza (álcool e sal, src/limpeza.js): o campo ganha uma segunda textura, a facilidade E
+      (0 a 1) de cada ponto largar a resina numa rodada de sacudir. A sujeira vem em camadas
+      { n tragadas, r rodadas de limpeza } e o que sobra em cada ponto é n·exp(−K·r·E).
    4. Água: absorção de Beer–Lambert por canal (o azul some primeiro, depois o verde), luz
       espalhada pela resina em suspensão (amarela, depois marrom) e turbidez no fim; cinza e carvão em suspensão e uma película com espuma na superfície.
    ============================================================ */
@@ -44,6 +47,9 @@ function campo(fx, box) {
  const cel = clamp(Math.max(ext.x, ext.y, ext.z) / 128, 0.05, 0.3);
  const nx = Math.ceil(ext.x / cel), ny = Math.ceil(ext.y / cel), nz = Math.ceil(ext.z / cel);
  const dado = new Uint8Array(nx * ny * nz * 4), dono = new Uint8Array(nx * ny * nz);
+ // limpeza: facilidade (0–255) e de qual parte é cada ponto (índice em nomes)
+ const facil = new Uint8Array(nx * ny * nz), parte = new Uint8Array(nx * ny * nz), nomes = ['câmara', 'canto do fundo', 'pinças de gelo', 'câmara de baixo'];
+ const yDiv = fx.divisores && fx.divisores.length ? Math.min(...fx.divisores) : null;
  const C = fx.camara, mC = Math.min(cel, fx.w * 0.5);
  const aguas = fx.aguas.filter(a => a.y1 > a.y0 + 0.05).sort((a, b) => a.y0 - b.y0);
  const gy = fx.geloY;
@@ -69,6 +75,11 @@ function campo(fx, box) {
   const rI = C.r(clamp(y, C.y0, C.y1));
   const zMeia = C.zMeia && y < C.yCoracao ? C.zMeia : null;
   const R = b8(h != null && h < 0 ? 0 : Rc(y, h)), G = b8(uC(y));
+  // câmara: o sal bate fácil na parede aberta; perde força no canto do fundo, entre as pinças de
+  // gelo, abaixo de um divisor (só entra pela junta) e em câmara estreita
+  const gelo = gy != null ? Math.exp(-(((y - gy) / 1.1) ** 2)) : 0, baixo = yDiv != null && y < yDiv;
+  const eY = 0.88 * (1 - 0.5 * gelo) * (baixo ? 0.6 : 1) * (0.55 + 0.45 * suave(0.6, 2, rI)) * (zMeia != null ? 0.8 : 1);
+  const fundo = Math.exp(-(((y - C.y0) / 1.2) ** 2));
   for (let k = 0; k < nz; k++) {
    const z = min.z + (k + 0.5) * cel;
    for (let i = 0; i < nx; i++) {
@@ -76,7 +87,12 @@ function campo(fx, box) {
     const d = zMeia != null ? Math.max(Math.abs(x) - rI, Math.abs(z) - zMeia) : Math.hypot(x, z) - rI;
     const id = at(i, j, k), o = id * 4;
     dado[o + 2] = d < 1.2 ? B : 255; // a água vale um pouco além da parede, para a interpolação
-    if (naCamara && d < mC) { dado[o] = R; dado[o + 1] = G; dado[o + 3] = 255; dono[id] = 1; }
+    if (naCamara && d < mC) {
+     dado[o] = R; dado[o + 1] = G; dado[o + 3] = 255; dono[id] = 1;
+     const canto = fundo * Math.exp(-((Math.max(0, -d) / 0.8) ** 2));
+     facil[id] = b8(eY * (1 - 0.55 * canto));
+     parte[id] = canto > 0.5 ? 1 : gelo > 0.5 ? 2 : baixo ? 3 : 0;
+    }
    }
   }
  }
@@ -85,6 +101,8 @@ function campo(fx, box) {
  const ab = new THREE.Vector3(), tmp = new THREE.Vector3(), q = new THREE.Vector3();
  const cads = fx.cadeias.slice().sort((a, b) => (a.excl ? 1 : 0) - (b.excl ? 1 : 0));
  for (const c of cads) {
+  let pc = nomes.indexOf(c.nome || 'câmara');
+  if (pc < 0) pc = nomes.push(c.nome) - 1;
   const P = c.pts, m = Math.min(cel, (c.parede ?? 0.15) * 0.5), nseg = Math.max(1, P.length - 1);
   const lo = new THREE.Vector3(Infinity, Infinity, Infinity), hi = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
   P.forEach(n => { lo.min(tmp.copy(n.p).subScalar(n.r + m)); hi.max(tmp.copy(n.p).addScalar(n.r + m)); });
@@ -105,15 +123,20 @@ function campo(fx, box) {
    if (c.excl) { dado[o] = dado[o + 1] = dado[o + 3] = 0; dono[id] = 3; continue; }
    const A = P[bs], B = P[Math.min(bs + 1, P.length - 1)], mix = (u, v) => u + (v - u) * bt;
    const R = b8(mix(A.R, B.R)), U = b8(mix(A.u, B.u));
-   if (dono[id] === 2) { dado[o] = Math.max(dado[o], R); dado[o + 1] = Math.min(dado[o + 1], U); }
-   else { dado[o] = R; dado[o + 1] = U; dado[o + 3] = 255; dono[id] = 2; }
+   // tubo estreito: o sal grosso não entra e o álcool quase não circula
+   const E = b8((c.E ?? 0.5) * (0.3 + 0.7 * suave(0.12, 0.8, mix(A.r, B.r))));
+   if (dono[id] === 2) { dado[o] = Math.max(dado[o], R); dado[o + 1] = Math.min(dado[o + 1], U); if (E < facil[id]) { facil[id] = E; parte[id] = pc; } }
+   else { dado[o] = R; dado[o + 1] = U; dado[o + 3] = 255; dono[id] = 2; facil[id] = E; parte[id] = pc; }
   }
  }
 
  const tex = new THREE.Data3DTexture(dado, nx, ny, nz);
  tex.format = THREE.RGBAFormat; tex.type = THREE.UnsignedByteType;
  tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.unpackAlignment = 1; tex.needsUpdate = true;
- return { tex, min, tam: new THREE.Vector3(nx * cel, ny * cel, nz * cel), cel };
+ const texF = new THREE.Data3DTexture(facil, nx, ny, nz);
+ texF.format = THREE.RedFormat; texF.type = THREE.UnsignedByteType;
+ texF.minFilter = texF.magFilter = THREE.LinearFilter; texF.unpackAlignment = 1; texF.needsUpdate = true;
+ return { tex, texF, min, tam: new THREE.Vector3(nx * cel, ny * cel, nz * cel), cel, nx, ny, nz, dado, facil, parte, nomes };
 }
 
 /* ---------- geometria da película ---------- */
@@ -185,6 +208,12 @@ function geometriaFilme(core, group) {
 }
 
 /* ---------- shaders ---------- */
+// sujeira em até 4 camadas { n tragadas, r rodadas de limpeza }: sobra n·exp(−K·r·E) (ver limpeza.js)
+export const K_LIMPEZA = 3;
+const CAMADAS = /* glsl */`
+ uniform sampler3D uFac; uniform vec4 uCam; uniform vec4 uRod;
+ float nEf(float E) { return dot(uCam, exp(-${K_LIMPEZA.toFixed(1)} * uRod * E)); }
+`;
 const RUIDO = /* glsl */`
  float hash(vec3 p) { p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419)); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
  float vruido(vec3 x) {
@@ -217,6 +246,7 @@ const VERT = /* glsl */`
 const FRAG_FILME = /* glsl */`
  uniform sampler3D uDep; uniform vec3 uMin; uniform vec3 uTam;
  uniform float uDelta, uN, uT, uLimpa, uPiso, uEsc;
+ ${CAMADAS}
  varying vec3 vP; varying vec3 vN; varying vec3 vW;
  ${RUIDO}
  // respingo seco: disco com borda mais escura (efeito "anel de café"); dens = fração de gotas já caídas
@@ -241,7 +271,8 @@ const FRAG_FILME = /* glsl */`
  }
  void main() {
   vec3 n = normalize(vN);
-  vec4 d = texture(uDep, (vP + n * uDelta - uMin) / uTam);
+  vec3 qd = (vP + n * uDelta - uMin) / uTam;
+  vec4 d = texture(uDep, qd);
   float dentro = smoothstep(0.15, 0.6, d.a);
   if (dentro <= 0.0) discard;
   float R = d.r / d.a, u = d.g / d.a;
@@ -249,7 +280,7 @@ const FRAG_FILME = /* glsl */`
   float chega = 0.2 + u * 4.0;
   float inc = uT < 0.0 ? 0.0 : smoothstep(chega, chega + 2.4, uT);
   // limpeza: uma frente que desce lavando o vidro
-  float N = (uN + inc) * smoothstep(-1.0, 1.0, uLimpa - vP.y + (vruido(vP * 1.1) - 0.5) * 2.4);
+  float N = (nEf(texture(uFac, qd).r) + inc) * smoothstep(-1.0, 1.0, uLimpa - vP.y + (vruido(vP * 1.1) - 0.5) * 2.4);
   if (N < 0.003) discard;
   float hw = (d.b - 0.5) * ${(2 * FAIXA).toFixed(1)};
   bool agua = d.b < 0.995;
@@ -431,17 +462,20 @@ export function uniformesSujeira() {
  return {
   uDep: { value: null }, uMin: { value: new THREE.Vector3() }, uTam: { value: new THREE.Vector3(1, 1, 1) },
   uDelta: { value: 0.2 }, uN: { value: 0 }, uT: { value: -1 }, uLimpa: { value: 1e4 },
-  uPiso: { value: 0 }, uEsc: { value: 1 }, uGrupoInv: { value: new THREE.Matrix4() }
+  uPiso: { value: 0 }, uEsc: { value: 1 }, uGrupoInv: { value: new THREE.Matrix4() },
+  uFac: { value: null }, uCam: { value: new THREE.Vector4() }, uRod: { value: new THREE.Vector4() }
  };
 }
 const VIDRO_PARS = /* glsl */`
  uniform sampler3D uDep; uniform vec3 uMin; uniform vec3 uTam; uniform float uN, uT, uLimpa;
+ ${CAMADAS}
  varying vec3 vGP; varying vec3 vGN;
  float tSujo(vec3 p) {
-  vec4 d = texture(uDep, (p - uMin) / uTam);
+  vec3 q = (p - uMin) / uTam;
+  vec4 d = texture(uDep, q);
   if (d.a < 0.3) return 0.0;
   float chega = 0.2 + d.g / d.a * 4.0;
-  return d.r / d.a * (uN + (uT < 0.0 ? 0.0 : smoothstep(chega, chega + 2.4, uT))) * step(p.y, uLimpa) * 0.07;
+  return d.r / d.a * (nEf(texture(uFac, q).r) + (uT < 0.0 ? 0.0 : smoothstep(chega, chega + 2.4, uT))) * step(p.y, uLimpa) * 0.07;
  }
  // quanto do reflexo sobra: a face coberta de resina não reflete; a face limpa de fora de uma peça
  // suja continua brilhando, só um pouco menos; vista por trás (metade de trás, através da peça), some
@@ -456,7 +490,7 @@ const VIDRO_PARS = /* glsl */`
 export function vidroSujo(base, U) {
  const m = base.clone();
  m.onBeforeCompile = sh => {
-  ['uDep', 'uMin', 'uTam', 'uN', 'uT', 'uLimpa', 'uGrupoInv'].forEach(k => { sh.uniforms[k] = U[k]; });
+  ['uDep', 'uMin', 'uTam', 'uN', 'uT', 'uLimpa', 'uGrupoInv', 'uFac', 'uCam', 'uRod'].forEach(k => { sh.uniforms[k] = U[k]; });
   sh.vertexShader = 'uniform mat4 uGrupoInv;\nvarying vec3 vGP; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <project_vertex>',
    '#include <project_vertex>\n vGP = (uGrupoInv * modelMatrix * vec4(transformed, 1.0)).xyz; vGN = mat3(uGrupoInv * modelMatrix) * objectNormal;');
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', VIDRO_PARS + '\nvoid main() {')
@@ -529,19 +563,23 @@ export function makeResina({ s, fx, core, group, extras, box, aguaMat, fendaMat,
  pontos.renderOrder = 3.2; pontos.frustumCulled = false; pontos.visible = false;
  if (NP) agua.push(pontos);
 
- let tex = null, mexe = 0, espuma = 0, ultimo = null;
+ let tex = null, C = null, mexe = 0, espuma = 0, ultimo = null;
  function prepara() {
-  if (tex) return;
-  const c = campo(fx, box);
-  tex = c.tex; U.uDep.value = tex; U.uMin.value.copy(c.min); U.uTam.value.copy(c.tam); U.uDelta.value = c.cel * 1.1;
+  if (tex) return C;
+  C = campo(fx, box);
+  tex = C.tex; U.uDep.value = tex; U.uFac.value = C.texF; U.uMin.value.copy(C.min); U.uTam.value.copy(C.tam); U.uDelta.value = C.cel * 1.1;
+  return C;
  }
- /* n: tragadas já assentadas · t: tempo da tragada em curso (−1 sem tragada)
-    limpa: altura da frente de limpeza (1e4 sem limpeza) · fLimpo: 1 → 0 durante a limpeza */
- function update({ n, t, limpa, fLimpo, tempo, dt }) {
-  const sujo = (n > 0 || t >= 0) && fLimpo > 0;
+ /* camadas: sujeira no vidro [{ n tragadas, r rodadas de limpeza }] (até 4) · n: tragadas na água
+    t: tempo da tragada em curso (−1 sem tragada) · limpa: altura da frente de limpeza (1e4 sem)
+    fLimpo: 1 → 0 enquanto a água é trocada */
+ function update({ camadas: cs = [], n, t, limpa = 1e4, fLimpo = 1, agita = 0, tempo, dt }) {
+  const nTot = cs.reduce((a, c) => a + c.n, 0);
+  const sujo = (nTot > 0 || t >= 0) && fLimpo > 0;
   if (sujo) prepara();
   camadas.forEach(m => { m.visible = sujo; });
-  U.uN.value = n; U.uT.value = t; U.uLimpa.value = limpa;
+  U.uN.value = nTot; U.uT.value = t; U.uLimpa.value = limpa;
+  U.uCam.value.set(...[0, 1, 2, 3].map(i => cs[i] ? cs[i].n : 0)); U.uRod.value.set(...[0, 1, 2, 3].map(i => cs[i] ? cs[i].r : 0));
   U.uGrupoInv.value.copy(group.matrixWorld).invert();
   // a água muda junto com as bolhas e termina de misturar logo depois
   const nA = (n + (t < 0 ? 0 : suave(0.8, 5.2, t))) * fLimpo;
@@ -553,7 +591,7 @@ export function makeResina({ s, fx, core, group, extras, box, aguaMat, fendaMat,
    fendaMat.color.copy(fendaCor).lerp(CROSTA, k); fendaMat.opacity = fendaOp + (0.88 - fendaOp) * k;
   }
   // bolhas agitam a água; em água suja a espuma demora a sumir
-  const borbulha = t >= 0.5 && t <= 4.6 ? 1 : 0;
+  const borbulha = t >= 0.5 && t <= 4.6 || agita > 0.3 ? 1 : 0; // agita: sacudindo na limpeza
   mexe += (borbulha - mexe) * Math.min(1, dt * (borbulha ? 3 : 0.6));
   espuma += ((borbulha ? 1 : 0.25) - espuma) * Math.min(1, dt * (borbulha ? 1.2 : 0.12));
   Usup.uN.value = Upt.uN.value = nA;
@@ -564,11 +602,13 @@ export function makeResina({ s, fx, core, group, extras, box, aguaMat, fendaMat,
   agua.forEach(o => { o.visible = nA > 0.05; });
  }
  function dispose() {
-  if (tex) tex.dispose();
+  if (tex) { tex.dispose(); C.texF.dispose(); }
   [gDentro, gFora, gCorpo].forEach(g => g.dispose()); mats.forEach(m => m.dispose()); pg.dispose(); pontos.material.dispose();
   agua.forEach(o => { if (o !== pontos) { o.geometry.dispose(); o.material.dispose(); } });
  }
- return { agua, prepara, update, dispose };
+ // para a nota de limpeza (limpeza.js): o campo e as películas, com o peso de cada uma
+ const filmes = () => [[gDentro, 1], [gFora, 0.5], [gCorpo, 1]];
+ return { agua, prepara, update, dispose, filmes };
 }
 
 /* ---------- textos ---------- */
