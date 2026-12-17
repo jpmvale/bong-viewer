@@ -3,14 +3,10 @@
 ## Estado
 
 Site estático do visualizador 3D, migrado do artefato do Claude para a VPS em 16/12/2026.
-Quatro modelos no catálogo (Gosesh Prime GS301, Micro Nano, Matrix Barrel GS03, Duplo Tree
-GS273) e o modo `#comparar`.
-
-Botão **Simular tragada** (`src/fumaca.js`): partículas de fumaça e bolhas que seguem um roteiro
-montado da geometria de cada modelo (bowl → downstem ou braço lateral → água/percoladores →
-câmara → gelo → bocal), escura na entrada e clara na saída. Funciona nos 4 modelos e no
-`#comparar`. As partículas usam material não `transparent` com alfa pré-multiplicado, para
-entrarem na textura de transmissão e aparecerem por trás do vidro.
+Catálogo com 14 modelos: 4 feitos à mão (`MANUAIS` em `src/main.js`) e os 10 bongs de vidro mais
+vendidos do Mercado Livre (`src/importados.js`, ver `piloto-importacao.md`). A lista de modelos fica
+dividida em Pequenos (até 18 cm), Médios (18 a 30 cm) e Grandes (30 cm ou mais), uma categoria aberta
+por vez. Também há o modo `#comparar` e o botão Simular tragada.
 
 ## Próximos passos
 

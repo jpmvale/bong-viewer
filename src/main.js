@@ -96,11 +96,13 @@ const MANUAIS = {
  }
 };
 const BONGS = { ...MANUAIS, ...IMPORTADOS };
+// perfil livre: o diâmetro da base (cotas, painel, sombra) é o maior raio do contorno
+Object.values(BONGS).forEach(b => { if (b.base.perfil && !b.base.diametroCm) b.base.diametroCm = 2 * Math.max(...b.base.perfil.map(p => p[0])); });
 const IDS = Object.keys(BONGS);
 let mode = 'single';
 let currentId = IDS.includes(location.hash.slice(1)) ? location.hash.slice(1) : IDS[0];
 let spec = structuredClone(BONGS[currentId]);
-const selected = new Set(IDS);
+const selected = new Set(); // no Comparar começa com a categoria do modelo aberto
 const startView = 'iso';
 
 /* ---------------- renderer, cena, câmera ---------------- */
@@ -195,7 +197,21 @@ function outerProfile(s) {
  const H = s.alturaCm, rt = s.tubo.diametroCm / 2, rm = s.bocal.diametroCm / 2;
  const hm = s.bocal.alturaCm, w = s.paredeMm / 10, b = s.base;
  let pts;
- if (b.formato === 'beaker') { // cone reto até o pescoço
+ if (b.formato === 'perfil') { // contorno livre [raio, altura], suavizado
+  let q = b.perfil.map(([x, y]) => V(x, y));
+  for (let k = 0; k < 2; k++) { // Chaikin: arredonda os cantos sem sair do contorno
+   const o = [q[0]];
+   for (let i = 0; i < q.length - 1; i++) { o.push(q[i].clone().lerp(q[i + 1], 0.25), q[i].clone().lerp(q[i + 1], 0.75)); }
+   o.push(q[q.length - 1]); q = o;
+  }
+  pts = [V(0, q[0].y), ...q];
+  const top = q[q.length - 1];
+  if (Math.abs(top.x - rt) > 0.01) pts.push(V(rt, top.y + 0.4));
+ } else if (b.formato === 'coracao') { // coração (o corpo é extrudado; este perfil só dá as larguras)
+  const e = b.pe ? b.pe.alturaCm : 0, hh = b.alturaCm, ys = heartHalfWidths(b.diametroCm, hh);
+  pts = [V(0, e), ...ys.map(([x, y]) => V(Math.max(0.05, x), e + y))];
+  pts.push(V(rt, e + hh - 0.2), V(rt, e + hh + 0.6));
+ } else if (b.formato === 'beaker') { // cone reto até o pescoço
   const R = b.diametroCm / 2, hb = b.alturaCm, f = 1.2;
   pts = [V(0, 0), V(R - f, 0), ...arc(R - f, f, f, -Math.PI / 2, 0, 10)];
   const t = (hb - 1.2 - f) / (hb - f);
@@ -229,6 +245,26 @@ function outerProfile(s) {
  pts.push(V(rt, yA));
  pts.push(...bezier(V(rt, yA), V(rt, yA + hm * 0.45), V(rm, yA + hm * 0.45), V(rm, H - w / 2), 14));
  return pts;
+}
+
+/* coração: contorno paramétrico, escalado para largura W e altura h, ponta em y = 0 */
+function heartPoints(W, h, n = 96) {
+ const raw = Array.from({ length: n }, (_, i) => {
+  const t = i / n * Math.PI * 2;
+  return [16 * Math.sin(t) ** 3, 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)];
+ });
+ const minY = Math.min(...raw.map(p => p[1])), maxY = Math.max(...raw.map(p => p[1]));
+ return raw.map(([x, y]) => V(x / 32 * W, (y - minY) / (maxY - minY) * h));
+}
+function heartHalfWidths(W, h) {
+ const P = heartPoints(W, h, 240), out = [];
+ for (let k = 1; k <= 20; k++) {
+  const y = h * k / 21; let m = 0;
+  for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length];
+   if ((a.y - y) * (b.y - y) <= 0 && a.y !== b.y) m = Math.max(m, Math.abs(a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y))); }
+  out.push([m, y]);
+ }
+ return out;
 }
 
 function offsetIn(outer, w) {
@@ -326,10 +362,28 @@ function makeBong(s) {
  const fx = { rIn, rt, w, percs: [] }; // geometria que a simulação de fumaça usa
 
  // corpo (com pescoço colorido, se houver)
- const split = camara && col('pescoco') && !s.tubo.curvaGraus ? yT + 0.3 : 0;
+ const heart = s.base.formato === 'coracao';
+ let bodyMat = glass;
+ if (col('corpo')) { // vidro todo colorido: mais claro, senão o volume maciço fica escuro
+  bodyMat = tint(s.cor).clone(); bodyMat.attenuationDistance = 9; bodyMat.emissiveIntensity = 0.03;
+  bodyMat.color = new THREE.Color(s.cor).lerp(new THREE.Color(0xffffff), 0.55);
+ }
+ const eB = s.base.pe ? s.base.pe.alturaCm : 0;
+ const split = heart ? eB + s.base.alturaCm - 0.1
+  : s.base.lados ? eB + s.base.alturaCm + 0.2
+  : s.base.corteCorCm && col('pescoco') ? s.base.corteCorCm
+  : camara && col('pescoco') && !s.tubo.curvaGraus ? yT + 0.3 : 0;
  const prof = bodyProfiles(outer, w, split);
- add(new THREE.LatheGeometry(prof[0], 160), glass);
- if (prof[1]) add(new THREE.LatheGeometry(prof[1], 160), tint(s.cor));
+ if (heart) { // coração extrudado, com bisel
+  const hp = heartPoints(s.base.diametroCm - 1, s.base.alturaCm - 1), D = s.base.diametroCm * 0.42;
+  const sh = new THREE.Shape(hp);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: D, bevelEnabled: true, bevelThickness: 0.5, bevelSize: 0.5, bevelSegments: 6, curveSegments: 48 });
+  g.translate(0, eB + 0.5, -D / 2);
+  add(g, bodyMat);
+  const y0 = eB + s.base.alturaCm * 0.62; // o tubo nasce no vão entre os lóbulos
+  add(glassTube(H - y0, rt, w), bodyMat, m => { m.position.y = y0; });
+ } else add(new THREE.LatheGeometry(prof[0], s.base.lados || 160), bodyMat, m => { if (s.base.lados) m.rotation.y = Math.PI / s.base.lados; });
+ if (prof[1] && !heart) add(new THREE.LatheGeometry(prof[1], 160), col('pescoco') ? tint(s.cor) : glass);
  if (s.base.pe) add(footGeo(s.base.pe, s.base.diametroCm / 2), col('pe') ? tint(s.cor) : glass);
  if (col('bocal') && !s.tubo.curvaGraus) { // borda colorida do bocal
   const rm = s.bocal.diametroCm / 2;
@@ -347,12 +401,14 @@ function makeBong(s) {
   fx.neck = { pts: pts.map(p => p.clone()), end: end.clone(), dir: d.clone(), r: rt };
   const mat = col('pescoco') ? tint(s.cor, true) : innerGlass;
   add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 96, rt, 28), mat);
-  add(new THREE.TorusGeometry(s.bocal.diametroCm / 2 - 0.25, 0.28, 14, 48), mat, m => { m.position.copy(end); orientAlong(m, d, V3(0, 0, 1)); });
+  add(new THREE.TorusGeometry(s.bocal.diametroCm / 2 - 0.25, 0.28, 14, 48), col('bocal') ? tint(s.cor, true) : mat, m => { m.position.copy(end); orientAlong(m, d, V3(0, 0, 1)); });
   if (col('anel')) add(glassTube(1.1, rt + 0.5, 0.5), tint(s.cor), m => { m.position.y = yT + 0.15; });
  }
 
  // água da base
- if (s.agua.nivelCm > floorY + w) parts.water.add(new THREE.Mesh(waterGeo(floorY + w + 0.03, s.agua.nivelCm, y => radiusAt(outer, y) - w * 1.15 - 0.04), water));
+ const kAgua = heart ? 0.42 : 1;
+ if (s.agua.nivelCm > floorY + w) parts.water.add(new THREE.Mesh(waterGeo(floorY + w + 0.03, s.agua.nivelCm, y => (radiusAt(outer, y) - w * 1.15 - 0.04) * kAgua), water));
+ if (col('fundo')) add(disc(rIn(floorY + w + 0.2) - 0.05, floorY + w * 0.5, 0.25), tint(s.cor, true));
 
  // divisores (pisos de vidro dentro da câmara)
  (s.divisores || []).forEach(y => add(disc(rIn(y) - 0.04, y, 0.35), innerGlass));
@@ -388,6 +444,11 @@ function makeBong(s) {
   const tr = J.raioTuboCm || J.diametroMm / 20 + 0.15;
   add(new THREE.TubeGeometry(bentPath(pts, tr * 1.15), 120, tr, 24), innerGlass);
   fx.arm = { pts: pts.map(p => p.clone()), r: tr };
+  if (J.ramal) add(new THREE.TubeGeometry(bentPath(J.ramal.map(([x, y]) => V3(x, y, 0)), tr), 40, tr * 0.8, 20), innerGlass);
+  if (J.fendas) { // percolador inline: fendas no trecho indicado
+   const [a, b] = [pts[J.fendas[0]], pts[J.fendas[1]]], n = 9;
+   for (let i = 1; i < n; i++) add(new THREE.BoxGeometry(0.08, tr * 1.1, tr * 0.5), slitMat, m => { m.position.lerpVectors(a, b, i / n).add(V3(0, -tr * 0.35, tr * 0.85)); });
+  }
   const last = pts[pts.length - 1], prev = pts[pts.length - 2];
   dir = last.clone().sub(prev).normalize();
   add(glassTube(1.8, J.diametroMm / 20 + 0.3, 0.3), frosted, m => { m.position.copy(last); orientAlong(m, dir); });
@@ -436,7 +497,7 @@ function makeBong(s) {
  (s.percs || []).forEach(p => {
   if (p.tipo === 'matrix') {
    const y0 = p.yCm ? p.yCm + 0.35 : floorY + w, h = p.alturaCm, r = p.diametroCm / 2;
-   add(glassTube(h, r, 0.2, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = y0 + h; });
+   add(glassTube(h, r, 0.2, { closedBottom: true }), col('perc') ? tint(s.cor, true) : innerGlass, m => { m.rotation.x = Math.PI; m.position.y = y0 + h; });
    [0.3, 0.62].forEach(f => {
     for (let i = 0; i < 14; i++) {
      const a = i / 14 * Math.PI * 2;
@@ -450,7 +511,7 @@ function makeBong(s) {
     add(glassTube(p.hasteCm - top, hr, 0.18, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = p.hasteCm; });
     if (col('tampa')) add(new THREE.TorusGeometry(hr, 0.22, 12, 40), tint(s.cor, true), m => { m.rotation.x = Math.PI / 2; m.position.y = p.hasteCm - 0.35; });
     parts.water.add(new THREE.Mesh(waterGeo(y0 + 0.01, top + 1.3, y => rIn(y) - 0.06), water));
-   } else { // alimentado pela junta, sentado no fundo
+   } else if (J.tipo !== 'lateral') { // alimentado pela junta, sentado no fundo
     const start = V3(radiusAt(outer, J.alturaCm) - w * 0.6, J.alturaCm, 0);
     const curve = new THREE.CatmullRomCurve3([start, V3(start.x * 0.45, start.y - 0.4, 0), V3(0.15, top + 1.6, 0), V3(0, top - 0.3, 0)]);
     add(new THREE.TubeGeometry(curve, 64, 0.6, 16, false), innerGlass);
@@ -481,6 +542,34 @@ function makeBong(s) {
    fx.percs.push({ tipo: 'tree', y, h, ra, armBottom, n, divisor: p.divisor !== false,
     top: p.divisor !== false ? y + t + Math.max(1.4, armLen * 0.5) : s.agua.nivelCm });
    percLabels.push(['percolador tree', V3(xP, y + h * 0.5, 0)]);
+  } else if (p.tipo === 'honeycomb') { // disco cheio de furos
+   const y = p.yCm, ri = rIn(y) - 0.04, t = 0.35;
+   add(disc(ri, y, t), col('perc') ? tint(s.cor, true) : innerGlass);
+   const dot = new THREE.CircleGeometry(0.14, 10);
+   for (let r = 0.35; r < ri - 0.25; r += 0.45) {
+    const n = Math.max(1, Math.round(2 * Math.PI * r / 0.45));
+    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2;
+     [y + t + 0.005, y - 0.005].forEach((yy, k) => add(dot, slitMat, m => { m.rotation.x = k ? Math.PI / 2 : -Math.PI / 2; m.position.set(Math.cos(a) * r, yy, Math.sin(a) * r); })); }
+   }
+   parts.water.add(new THREE.Mesh(waterGeo(y + t + 0.01, y + t + 1.2, () => ri - 0.02), water));
+   fx.percs.push({ tipo: 'matrix', y: y - 0.1, h: 0.5, r: ri * 0.7, top: y + t + 1.2 });
+   percLabels.push(['percolador honeycomb', V3(xP, y, 0)]);
+  } else if (p.tipo === 'ovni') { // divisor + anel com fendas + haste fechada por cúpula
+   const y = p.yCm, ri = rIn(y) - 0.04, t = 0.35, ra = p.anelDiametroCm / 2, hr = (p.hasteDiametroCm || 1.4) / 2;
+   const mat = col('perc') ? tint(s.cor, true) : innerGlass;
+   add(disc(ri, y, t), mat);
+   add(glassTube(0.9, ra, 0.2), mat, m => { m.position.y = y + t; });
+   add(disc(ra, y + t + 0.9, 0.2), mat);
+   for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2;
+    add(new THREE.BoxGeometry(0.07, 0.6, 0.22), slitMat, m => { m.position.set(Math.cos(a) * ra, y + t + 0.45, Math.sin(a) * ra); m.rotation.y = -a; }); }
+   add(glassTube(p.topoCm - y - t - 1.1, hr, 0.15, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = p.topoCm; });
+   parts.water.add(new THREE.Mesh(waterGeo(y + t + 0.01, y + t + 1.6, () => ri - 0.02), water));
+   fx.percs.push({ tipo: 'matrix', y: y + t, h: 0.9, r: ra, top: y + t + 1.6 });
+   percLabels.push(['percolador ovni', V3(xP, y + 0.8, 0)]);
+  } else if (p.tipo === 'cupula') { // cúpula anti-respingo no tubo, aberta embaixo
+   const r = p.diametroCm / 2;
+   add(glassTube(p.alturaCm, r, 0.15, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = p.yCm + p.alturaCm; });
+   add(glassTube(0.3, rIn(p.yCm) - 0.04, 0.3), innerGlass, m => { m.position.y = p.yCm - 0.3; });
   }
  });
 
@@ -581,24 +670,42 @@ function rebuild() {
 
 /* ---------------- painéis ---------------- */
 const T = id => document.getElementById(id);
-const baseName = s => s.base.pe ? 'Pé' : ({ beaker: 'Base', camara: 'Pé', bulbo: 'Bulbo' })[s.base.formato];
+const baseName = s => s.base.pe ? 'Pé' : ({ camara: 'Pé', bulbo: 'Bulbo', coracao: 'Coração' })[s.base.formato] || 'Base';
 const footD = s => s.base.pe ? s.base.pe.diametroCm : s.base.diametroCm;
 
+/* categorias por altura: a lista inteira não cabe na tela */
+const CATS = [
+ { id: 'pequenos', nome: 'Pequenos', faixa: 'até 18 cm', ok: h => h < 18 },
+ { id: 'medios', nome: 'Médios', faixa: '18 a 30 cm', ok: h => h >= 18 && h < 30 },
+ { id: 'grandes', nome: 'Grandes', faixa: '30 cm ou mais', ok: h => h >= 30 }
+];
+const catOf = id => CATS.find(c => c.ok(BONGS[id].alturaCm)).id;
+const idsOf = cat => IDS.filter(id => catOf(id) === cat).sort((a, b) => BONGS[a].alturaCm - BONGS[b].alturaCm);
+let openCat = catOf(currentId);
+
 function renderModels() {
- const nav = T('models');
- nav.classList.toggle('multi', mode === 'compare');
- nav.innerHTML = IDS.map(id => {
-  const b = BONGS[id], on = mode === 'compare' ? selected.has(id) : id === currentId;
+ const nav = T('models'), cmp = mode === 'compare';
+ T('cats').innerHTML = CATS.map(c => {
+  const ids = idsOf(c.id), n = ids.filter(id => selected.has(id)).length, on = c.id === openCat;
+  const has = !cmp && ids.includes(currentId);
+  return `<button data-cat="${c.id}" class="${on ? 'on' : ''}${has ? ' has' : ''}" aria-expanded="${on}" title="${c.faixa}"><b>${c.nome}</b><span>${cmp ? `${n}/${ids.length}` : ids.length}</span></button>`;
+ }).join('') + `<button class="cmp ${cmp ? 'on' : ''}" id="cmp" aria-pressed="${cmp}"><b>Comparar</b><span>lado a lado</span></button>`;
+ nav.classList.toggle('multi', cmp);
+ nav.setAttribute('aria-label', 'Modelos ' + CATS.find(c => c.id === openCat).nome.toLowerCase());
+ nav.innerHTML = idsOf(openCat).map(id => {
+  const b = BONGS[id], on = cmp ? selected.has(id) : id === currentId;
   return `<button data-id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}"><b>${b.curto}</b><span>${fmt(b.alturaCm)} cm · ${fmt(b.paredeMm)} mm</span></button>`;
- }).join('') + `<button class="cmp ${mode === 'compare' ? 'on' : ''}" id="cmp" aria-pressed="${mode === 'compare'}"><b>Comparar</b><span>lado a lado</span></button>`;
+ }).join('');
+ nav.scrollLeft = 0;
+ T('cats').querySelectorAll('button[data-cat]').forEach(b => b.addEventListener('click', () => { openCat = b.dataset.cat; renderModels(); }));
  nav.querySelectorAll('button[data-id]').forEach(b => b.addEventListener('click', () => {
   const id = b.dataset.id;
-  if (mode === 'compare') {
+  if (cmp) {
    if (selected.has(id)) { if (selected.size > 1) selected.delete(id); } else selected.add(id);
    renderModels(); rebuild(); view('iso');
   } else location.hash = id;
  }));
- T('cmp').addEventListener('click', () => { location.hash = mode === 'compare' ? currentId : 'comparar'; });
+ T('cmp').addEventListener('click', () => { location.hash = cmp ? currentId : 'comparar'; });
 }
 
 function renderInfo() {
@@ -608,8 +715,8 @@ function renderInfo() {
  T('row-ice').style.display = bongs.some(b => b.spec.gelo) ? '' : 'none';
  if (cmp) {
   T('title').textContent = 'Comparação lado a lado';
-  T('subtitle').textContent = `${bongs.length} ${bongs.length > 1 ? 'modelos' : 'modelo'} na mesma escala real · toque nos modelos acima para incluir ou tirar`;
-  T('specs').innerHTML = bongs.map(({ spec: s }) =>
+  T('subtitle').textContent = `${bongs.length} ${bongs.length > 1 ? 'modelos' : 'modelo'} na mesma escala real · escolha a categoria e toque nos modelos para incluir ou tirar`;
+  T('specs').innerHTML = bongs.length > 5 ? '' : bongs.map(({ spec: s }) =>
    `<div class="chip"><b>${fmt(s.alturaCm)} cm</b><span>${s.curto} · vidro ${fmt(s.paredeMm)} mm · ${baseName(s).toLowerCase()} Ø ${fmt(footD(s))} cm</span></div>`).join('');
   T('note').textContent = 'Todos os modelos estão na mesma escala: 1 unidade da cena é 1 cm. Ligue o isqueiro para ter uma referência do dia a dia.';
   return;
@@ -635,7 +742,7 @@ function renderInfo() {
 const SLIDERS = [
  ['alturaCm', () => 'Altura', 'cm'],
  ['paredeMm', () => 'Espessura do vidro', 'mm'],
- ['base.diametroCm', s => 'Diâmetro ' + ({ beaker: 'da base', camara: 'da câmara', bulbo: 'do bulbo' })[s.base.formato], 'cm'],
+ ['base.diametroCm', s => ({ beaker: 'Diâmetro da base', camara: 'Diâmetro da câmara', bulbo: 'Diâmetro do bulbo', coracao: 'Largura do coração' })[s.base.formato], 'cm', s => s.base.formato !== 'perfil'],
  ['base.alturaCm', () => 'Altura da base', 'cm', s => s.base.formato === 'beaker'],
  ['tubo.diametroCm', s => s.base.formato === 'camara' ? 'Diâmetro do pescoço' : 'Diâmetro do tubo', 'cm'],
  ['gelo.alturaCm', () => 'Altura das pinças', 'cm', s => !!s.gelo],
@@ -660,6 +767,8 @@ function renderSliders() {
     const k = v / o.alturaCm;
     if (spec.gelo) spec.gelo.alturaCm = o.gelo.alturaCm * k;
     if (spec.base.topoCm) spec.base.topoCm = o.base.topoCm * k;
+    if (spec.base.perfil) spec.base.perfil = o.base.perfil.map(([x, y]) => [x, y * k]);
+    if (spec.base.corteCorCm) spec.base.corteCorCm = o.base.corteCorCm * k;
     spec.percs.forEach((q, j) => { if (q.yCm) q.yCm = o.percs[j].yCm * k; if (q.hasteCm) q.hasteCm = o.percs[j].hasteCm * k; });
     if (spec.divisores) spec.divisores = o.divisores.map(y => y * k);
     if (spec.junta.caminho) spec.junta.caminho = o.junta.caminho.map(([x, y]) => [x, y * k]);
@@ -691,8 +800,8 @@ T('menu').addEventListener('click', () => T('panel').classList.toggle('open'));
 
 function route(instant) {
  const h = location.hash.slice(1);
- if (h === 'comparar') mode = 'compare';
- else { mode = 'single'; if (BONGS[h]) currentId = h; spec = structuredClone(BONGS[currentId]); T('t-ref').checked = !!spec.escala; renderSliders(); }
+ if (h === 'comparar') { mode = 'compare'; if (!selected.size) idsOf(openCat).forEach(id => selected.add(id)); }
+ else { mode = 'single'; if (BONGS[h]) currentId = h; openCat = catOf(currentId); spec = structuredClone(BONGS[currentId]); T('t-ref').checked = !!spec.escala; renderSliders(); }
  renderModels(); rebuild(); view('iso', instant);
 }
 addEventListener('hashchange', () => route());
