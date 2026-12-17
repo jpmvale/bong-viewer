@@ -48,6 +48,11 @@ No `#comparar`, botão Ficha comparativa abre a tabela lado a lado com o melhor 
 destaque. Botão Filtros (preço, altura, espessura, percolador, só à venda) filtra a lista e manda os
 filtrados para o Comparar. Modelo físico em `fisica-resfriamento.md`. Preços em `src/precos.json`.
 
+Limpeza (`src/limpeza.js`, 17/12/2026): o botão Limpar faz uma rodada de álcool isopropílico e sal
+grosso, sacudindo; a resina sai depressa da câmara e do bowl e fica presa em percs, braços de tree,
+braço lateral e cantos. Cada modelo tem uma nota de 0 a 10 de facilidade de limpar, no painel, na
+ficha e na tabela comparativa. Modelo e números em `limpeza.md`.
+
 ## Próximos passos
 
 - Preço diário automático: a página do ML bloqueia robôs e a API oficial pede um app do dono no

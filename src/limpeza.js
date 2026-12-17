@@ -18,6 +18,7 @@
    ============================================================ */
 import * as THREE from 'three';
 import { K_LIMPEZA } from './resina.js';
+import { linhasExtras } from './ficha.js';
 
 export const RODADAS_PADRAO = 2;
 export const MAX_CAMADAS = 4;
@@ -86,6 +87,16 @@ export function notaLimpeza(bong) {
  cache.set(chave, r);
  return (bong.limpeza = r);
 }
+
+export const notaEmCache = spec => cache.get(JSON.stringify(spec)) || null;
+const nf = v => v.toFixed(1).replace('.', ',');
+// linha na ficha do bong e coluna na tabela comparativa (ficha.js); o main chama renderFicha()
+// de novo quando a nota termina de ser calculada
+linhasExtras.push({
+ chave: 'limpeza', nome: 'Facilidade de limpar', melhor: 'maior', sub: 'álcool isopropílico e sal grosso',
+ valor: (id, spec) => { const L = notaEmCache(spec); return L ? `${nf(L.nota)}/10 · ${L.rotulo}` : 'calculando…'; },
+ num: (id, spec) => { const L = notaEmCache(spec); return L ? L.nota : null; }
+});
 
 /* estado depois de uma limpeza: quanto saiu (fração) e onde a resina ficou */
 export function balanco(bong, camadas) {

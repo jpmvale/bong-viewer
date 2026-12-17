@@ -1172,7 +1172,7 @@ function renderLimpeza() {
  if (prontos.length < bongs.length) {
   box.innerHTML = '<p class="note">Calculando…</p>';
   clearTimeout(timerLimpeza);
-  timerLimpeza = setTimeout(() => { bongs.forEach(notaLimpeza); renderLimpeza(); }, 250);
+  timerLimpeza = setTimeout(() => { bongs.forEach(notaLimpeza); renderLimpeza(); renderFicha(); }, 250);
   return;
  }
  const nf = v => v.toFixed(1).replace('.', ',');
