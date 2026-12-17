@@ -118,3 +118,19 @@ button.on{background:var(--acc);color:#06232c;border-color:var(--acc)}
 #stage.pegando canvas{cursor:grabbing}
 .limwrap{pointer-events:none}
 .limwrap span{display:inline-block;transform:translateX(-50%)}
+
+/* ---------- AR e compartilhar (src/ar.js, src/compartilhar.js) ---------- */
+.ar{font-weight:600;color:#e9fbff;background:linear-gradient(135deg,#21405a,#2b2f5e);border-color:rgba(201,184,255,.4)}
+.ar:hover{border-color:rgba(201,184,255,.8)}
+.ar.pulse{animation:pulso 1.6s ease-in-out infinite}
+#ar-qr{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:rgba(5,8,10,.6);backdrop-filter:blur(6px)}
+#ar-qr .ar-cartao{width:min(340px,calc(100% - 32px));background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;text-align:center;color:var(--ink)}
+#ar-qr h2{margin:0 0 12px;font:600 18px Sora,sans-serif}
+#ar-qr .ar-codigo{background:#fff;border-radius:12px;padding:10px;width:220px;margin:0 auto 12px}
+#ar-qr .ar-codigo svg{display:block;width:100%;height:auto}
+#ar-qr p{font-size:13px;line-height:1.45;margin:0 0 10px}
+#ar-qr button{width:100%}
+#ar-ui{position:fixed;inset:0;pointer-events:none;font-family:Inter,sans-serif}
+#ar-ui .ar-dica{position:absolute;left:16px;right:16px;top:max(16px,env(safe-area-inset-top));margin:0;padding:10px 14px;border-radius:14px;background:rgba(8,12,15,.7);color:#e9fbff;font-size:14px;text-align:center}
+#ar-ui .ar-botoes{position:absolute;left:16px;right:16px;bottom:max(20px,env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center}
+#ar-ui button{pointer-events:auto;height:46px;padding:0 20px;border-radius:999px;border:1px solid rgba(255,255,255,.25);background:rgba(8,12,15,.72);color:#fff;font:600 15px Inter,sans-serif}

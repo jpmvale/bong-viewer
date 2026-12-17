@@ -13,6 +13,8 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CSS2DRenderer, CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { makeSmoke, smokeMaterial } from './fumaca.js';
 import { propriedades, analisar, limiteNaPose, energiaLimite, chanceQuebra, razaoPara, CorpoRigido, Estilhacos, PISOS, texturaPiso, mascaraRedonda } from './queda.js';
+import { makeMao, MAO } from './escala.js';
+import { lerHash, montarLink, interpretar, entregarLink, EXIBIR } from './compartilhar.js';
 import { makeResina, filmeTorno, uniformesSujeira, vidroSujo, estagio, estagioCurto, FIM_DEPOSITO, MAX_TRAGADAS, pontosUH } from './resina.js';
 
 /* ============================================================
@@ -102,7 +104,7 @@ const BONGS = { ...MANUAIS, ...IMPORTADOS };
 Object.values(BONGS).forEach(b => { if (b.base.perfil && !b.base.diametroCm) b.base.diametroCm = 2 * Math.max(...b.base.perfil.map(p => p[0])); });
 const IDS = Object.keys(BONGS);
 let mode = 'single';
-const hash0 = decodeURIComponent(location.hash.slice(1)).replace(/^queda\/?/, '');
+const hash0 = lerHash().rota.replace(/^queda\/?/, '');
 let currentId = IDS.includes(hash0) ? hash0 : IDS[0];
 let spec = structuredClone(BONGS[currentId]);
 const selected = new Set(); // no Comparar começa com a categoria do modelo aberto
@@ -722,6 +724,9 @@ const lighter = new THREE.Group();
  const l = label('isqueiro · 8 cm'); l.position.set(0, 9.4, 0); lighter.add(l);
  lighter.rotation.y = 0.4; scene.add(lighter);
 }
+/* mão adulta de referência (src/escala.js), deitada do outro lado do bong */
+const mao = makeMao(label(`mão adulta · ${MAO.comprimentoCm} cm`));
+mao.visible = false; scene.add(mao);
 
 /* ---------------- cena: um modelo ou vários lado a lado ---------------- */
 const stageGroup = new THREE.Group(); scene.add(stageGroup);
@@ -748,6 +753,8 @@ function rebuild() {
  const maxH = Math.max(...bongs.map(b => b.spec.alturaCm));
  focus = { cx: mode === 'compare' ? (all.min.x + all.max.x) / 2 : 0, cy: maxH * (mode === 'compare' ? 0.72 : 0.48), H: maxH, W: all.max.x - all.min.x };
  lighter.position.set(all.min.x - (mode === 'compare' ? 4 : 5), 0, 2.5);
+ // na frente e à esquerda, dedos apontando para o bong, sem encostar no isqueiro
+ mao.position.set(all.min.x - MAO.comprimentoCm - 1, 0, 14); mao.rotation.y = Math.PI / 2 + 0.3;
  controls.minDistance = Math.max(3, maxH * 0.3);
  controls.maxDistance = Math.max(maxH, focus.W) * 6 + 40;
  if (mode === 'queda') { // enquadra do chão até umas 3 alturas do bong, para ter espaço de levantar
@@ -813,7 +820,8 @@ function renderInfo() {
  T('puff').hidden = T('clean').hidden = T('sec-resina').hidden = qd;
  T('fix').hidden = T('rec').hidden = T('row-ang').hidden = T('q-ultima').hidden = !qd;
  T('sec-queda').hidden = cmp;
- ['t-dims', 't-ref', 't-spin'].forEach(id => { T(id).closest('label').hidden = qd; });
+ ['t-dims', 't-ref', 't-mao', 't-spin'].forEach(id => { T(id).closest('label').hidden = qd; });
+ T('ar').hidden = qd;
  T('go-queda').hidden = qd;
  T('hint').textContent = qd ? 'Arraste o bong para levantar e solte · arraste o fundo para girar a câmera · role para zoom'
   : 'Arraste para girar · role para zoom · botão direito ou dois dedos para mover';
@@ -824,7 +832,7 @@ function renderInfo() {
   T('subtitle').textContent = `${bongs.length} ${bongs.length > 1 ? 'modelos' : 'modelo'} na mesma escala real · escolha a categoria e toque nos modelos para incluir ou tirar`;
   T('specs').innerHTML = bongs.length > 5 ? '' : bongs.map(({ spec: s }) =>
    `<div class="chip"><b>${fmt(s.alturaCm)} cm</b><span>${s.curto} · vidro ${fmt(s.paredeMm)} mm · ${baseName(s).toLowerCase()} Ø ${fmt(footD(s))} cm</span></div>`).join('');
-  T('note').textContent = 'Todos os modelos estão na mesma escala: 1 unidade da cena é 1 cm. Ligue o isqueiro para ter uma referência do dia a dia.';
+  T('note').textContent = 'Todos os modelos estão na mesma escala: 1 unidade da cena é 1 cm. Ligue o isqueiro ou a mão para ter uma referência do dia a dia.';
   return;
  }
  const s = spec;
@@ -899,18 +907,21 @@ function applyToggles() {
   show(parts.tags, on('t-dims') && mode === 'compare');
  });
  show(lighter, on('t-ref') && mode !== 'queda');
+ show(mao, on('t-mao') && mode !== 'queda');
  controls.autoRotate = on('t-spin');
 }
-['t-water', 't-ice', 't-dims', 't-ref', 't-spin'].forEach(id => T(id).addEventListener('change', applyToggles));
+['t-water', 't-ice', 't-dims', 't-ref', 't-mao', 't-spin'].forEach(id => T(id).addEventListener('change', applyToggles));
 T('t-water').addEventListener('change', () => { Q.P = null; agendaAnalise(true); }); // a água muda o peso
 T('reset-dims').addEventListener('click', () => { spec = structuredClone(BONGS[currentId]); renderSliders(); rebuild(); });
 T('menu').addEventListener('click', () => T('panel').classList.toggle('open'));
 
 function route(instant) {
- const h = decodeURIComponent(location.hash.slice(1));
+ const { rota: h, params } = lerHash(), L = interpretar(params);
+ if (L.selecionados && L.selecionados.some(id => BONGS[id])) { selected.clear(); L.selecionados.filter(id => BONGS[id]).forEach(id => selected.add(id)); }
  if (h === 'comparar') { mode = 'compare'; if (!selected.size) idsOf(openCat).forEach(id => selected.add(id)); }
  else { const qd = h.startsWith('queda'), id = qd ? h.slice(6) : h; mode = qd ? 'queda' : 'single'; if (BONGS[id]) currentId = id; openCat = catOf(currentId); spec = structuredClone(BONGS[currentId]); T('t-ref').checked = !!spec.escala; renderSliders(); }
  renderModels(); rebuild(); view('iso', instant);
+ if (params) aplicaLink(L);
 }
 addEventListener('hashchange', () => route());
 
@@ -1288,6 +1299,73 @@ function stepQueda(dt) {
  }
  atualizaRegua(); atualizaSombra();
 }
+
+/* ---------------- link compartilhável (src/compartilhar.js) ---------------- */
+function aplicaLink(L) {
+ if (L.ligados) { Object.entries(L.ligados).forEach(([id, v]) => { T(id).checked = v; }); applyToggles(); }
+ if (L.tragadas != null && mode !== 'queda') {
+  deposito = null; limpeza = null;
+  bongs.forEach(b => { tragadas[b.id] = Math.min(MAX_TRAGADAS, L.tragadas); });
+  renderSujeira();
+ }
+ if (mode === 'queda') {
+  if (L.piso && PISOS[L.piso]) { Q.piso = L.piso; aplicaPiso(); if (Q.P) Q.an = analisar(Q.P, Q.piso); renderQueda(); }
+  if (L.angulo != null) { Q.ang = Math.round(L.angulo / 5) * 5; sAng.value = Q.ang; T('o-ang').textContent = nomeAng(Q.ang); }
+ }
+ if (L.camera) {
+  anim = null;
+  camera.position.fromArray(L.camera.p); controls.target.fromArray(L.camera.t);
+  document.querySelectorAll('[data-view]').forEach(b => b.classList.remove('on'));
+  controls.update();
+ }
+ if (L.ar) T('ar').classList.add('pulse');
+}
+function linkAtual(extra) {
+ const rota = mode === 'compare' ? 'comparar' : mode === 'queda' ? 'queda/' + currentId : currentId;
+ const ligados = Object.fromEntries(Object.values(EXIBIR).map(id => [id, T(id).checked]));
+ const n = bongs.length ? Math.max(...bongs.map(b => nDe(b.id))) : 0;
+ return montarLink({
+  rota, camera: camera.position, alvo: controls.target, ligados,
+  tragadas: mode === 'queda' ? 0 : n,
+  selecionados: mode === 'compare' ? IDS.filter(id => selected.has(id)) : null,
+  piso: mode === 'queda' ? Q.piso : null, angulo: mode === 'queda' ? Q.ang : 0, ...extra
+ });
+}
+T('share').addEventListener('click', async () => {
+ const url = linkAtual();
+ history.replaceState(null, '', url); // a barra de endereço também passa a ter o estado
+ const r = await entregarLink(url, document.title);
+ mostraLegenda(r === 'copiado' ? 'Link copiado · abre com este ângulo, sujeira e modelos'
+  : r === 'compartilhado' ? 'Link compartilhado' : r === 'cancelado' ? 'Compartilhamento cancelado' : 'O link está na barra de endereço');
+});
+
+/* ---------------- AR: tamanho real na mesa (src/ar.js) ---------------- */
+let arOcupado = false;
+T('ar').addEventListener('click', async () => {
+ if (arOcupado || mode === 'queda') return;
+ T('ar').classList.remove('pulse');
+ arOcupado = true;
+ try {
+  // o exportador USDZ e o QR só baixam quando alguém pede o AR
+  const { suportaQuickLook, suportaWebXR, modeloAR, abrirQuickLook, abrirWebXR, mostrarQR } = await import('./ar.js');
+  const fazModelo = () => modeloAR(stageGroup, bongs.flatMap(b => [[b.parts.water, 'agua'], [b.parts.cubes, 'gelo']]));
+  if (suportaQuickLook()) {
+   mostraLegenda('Preparando o modelo em tamanho real…');
+   await abrirQuickLook(fazModelo());
+  } else if (await suportaWebXR()) {
+   if (puff) stopPuff(true);
+   await abrirWebXR(fazModelo(), {
+    aoComecar: () => renderer.setAnimationLoop(null),
+    aoTerminar: () => { last = performance.now(); renderer.setAnimationLoop(frame); }
+   });
+  } else if (matchMedia('(pointer: coarse)').matches) {
+   mostraLegenda('Este navegador não abre AR · no Android use o Chrome, no iPhone o Safari');
+  } else mostrarQR(linkAtual({ ar: true }));
+ } catch (e) {
+  console.error(e);
+  mostraLegenda('Não deu para abrir o AR neste aparelho');
+ } finally { arOcupado = false; }
+});
 
 /* ---------------- texturas auxiliares ---------------- */
 function gradientTexture() {

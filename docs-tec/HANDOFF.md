@@ -26,6 +26,22 @@ Quedas (`src/queda.js`, 17/12/2026): o painel mostra a resistência a quedas de 
 é o playground: arrastar, soltar, gravidade, estilhaços e Consertar. Modelo e calibração em
 `fisica-queda.md`; a constante C é empírica e é onde se recalibra.
 
+Escala humana, AR e links (17/12/2026):
+
+- **Mão para escala** (`src/escala.js`): mão adulta de 19 cm feita de primitivas, deitada à frente e
+  à esquerda do bong, ligada no painel ao lado do isqueiro.
+- **Link compartilhável** (`src/compartilhar.js`): o botão Compartilhar põe o estado no hash depois de
+  um `?` (`#id?c=câmera&n=tragadas&x=toggles`, `#comparar?s=ids`, `#queda/id?p=piso&a=ângulo`) e copia
+  o link (no celular abre o menu de compartilhar). A parte antes do `?` é a rota antiga, então links
+  velhos seguem valendo. Medidas ajustadas à mão não entram no link.
+- **Ver na mesa** (`src/ar.js`, carregado só no clique): iPhone exporta USDZ no navegador e abre o
+  Quick Look com `allowsContentScaling=0` (tamanho travado no real); Android usa WebXR `immersive-ar`
+  com hit-test; computador mostra um QR code com o link do estado e `ar=1`. O vidro vira material
+  translúcido simples no AR (USDZ não tem transmissão); fumaça e resina ficam de fora. A CSP e o
+  Permissions-Policy da VPS não bloqueiam (`xr-spatial-tracking` não é negado; o Quick Look usa um link
+  `blob:`, que é navegação). Sem teste em aparelho real ainda: o USDZ foi conferido no headless
+  (escala em metros), o WebXR não tem como rodar sem celular.
+
 ## Próximos passos
 
 - Métricas de acesso (pulso): o site ainda não tem a tag do Umami.

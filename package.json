@@ -16,6 +16,7 @@
   "dependencies": {
     "@fontsource/inter": "^5.2.8",
     "@fontsource/sora": "^5.2.8",
+    "qrcode-generator": "^2.0.4",
     "three": "0.170.0"
   },
   "devDependencies": {
