@@ -8,6 +8,19 @@ vendidos do Mercado Livre (`src/importados.js`, ver `piloto-importacao.md`). A l
 dividida em Pequenos (até 18 cm), Médios (18 a 30 cm) e Grandes (30 cm ou mais), uma categoria aberta
 por vez. Também há o modo `#comparar` e o botão Simular tragada.
 
+Sujeira de uso (`src/resina.js`, 17/12/2026): cada tragada deixa resina no caminho da fumaça (bowl,
+downstem, percs, braço, pescoço, bocal) e amarela a água; o botão Limpar volta ao estado original e o
+painel tem o controle de tragadas desde a última limpeza. Referência e números em
+`referencia-sujeira.md`. Pontos não óbvios:
+
+- A película fica na lista opaca (entra na textura de transmissão) e é desenhada em duas passadas por
+  camada: multiplica pela transmitância e soma a luz espalhada.
+- Cada bong usa cópias dos materiais de vidro (`vidroSujo`) que perdem o reflexo onde a resina cobre
+  a face. Sem isso o reflexo do ambiente cobre o downstem escuro com um véu cinza.
+- Teste headless da animação: `page.clock.install()` e, com um gancho de debug temporário expondo o
+  renderer, trocar `renderer.render` por função vazia entre
+  as capturas, senão o swiftshader leva minutos para avançar alguns segundos.
+
 ## Próximos passos
 
 - Métricas de acesso (pulso): o site ainda não tem a tag do Umami.

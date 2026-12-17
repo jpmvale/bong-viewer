@@ -63,6 +63,11 @@ button.on{background:var(--acc);color:#06232c;border-color:var(--acc)}
 .puff.run{color:#e9fbff;background:linear-gradient(135deg,#1d5d6e,#26485e 55%,#3d3566)}
 .puff.run::before{background:rgba(127,227,255,.35)}
 .puff.run span::after{content:" · parar"}
+.puff .badge{position:relative;margin-left:8px;display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 6px;border-radius:99px;font:700 11px Inter,sans-serif;background:#06232c;color:#9eeaff;vertical-align:1px}
+.puff.run .badge{background:#9eeaff;color:#06232c}
+.clean{font-weight:600;color:#f3dcae;background:linear-gradient(135deg,#3a2a14,#2a2216);border-color:rgba(243,206,140,.35)}
+.clean:hover{border-color:rgba(243,206,140,.75)}
+.clean:disabled{opacity:.4;cursor:default;border-color:var(--line)}
 .puffcap{position:fixed;left:50%;bottom:84px;transform:translate(-50%,8px);opacity:0;transition:opacity .35s,transform .35s;font:600 14px Sora,sans-serif;letter-spacing:-.01em;color:var(--ink);background:var(--panel);border:1px solid rgba(127,227,255,.35);border-radius:999px;padding:8px 16px;backdrop-filter:blur(12px);white-space:nowrap;pointer-events:none;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
 .puffcap.on{opacity:1;transform:translate(-50%,0)}
 [hidden]{display:none!important}

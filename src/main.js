@@ -12,6 +12,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { makeSmoke, smokeMaterial } from './fumaca.js';
+import { makeResina, filmeTorno, uniformesSujeira, vidroSujo, estagio, estagioCurto, FIM_DEPOSITO, MAX_TRAGADAS, pontosUH } from './resina.js';
 
 /* ============================================================
    CATÁLOGO — tudo em centímetros (1 unidade = 1 cm).
@@ -184,6 +185,7 @@ const glass = new THREE.MeshPhysicalMaterial({
  specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.25,
  side: THREE.FrontSide
 });
+glass.userData.vidro = true; // as cópias herdam: só peças de vidro ganham película de resina
 const innerGlass = glass.clone(); innerGlass.side = THREE.DoubleSide; innerGlass.thickness = 0.3;
 const frosted = innerGlass.clone(); frosted.roughness = 0.45; frosted.clearcoat = 0.2;
 const water = new THREE.MeshPhysicalMaterial({
@@ -383,7 +385,9 @@ function makeBong(s) {
  const group = new THREE.Group(), core = new THREE.Group();
  const parts = { water: new THREE.Group(), cubes: new THREE.Group(), dims: new THREE.Group(), tags: new THREE.Group() };
  group.add(core, parts.water, parts.cubes, parts.dims, parts.tags);
- const add = (geo, mat, fn) => { const m = new THREE.Mesh(geo, mat); fn && fn(m); core.add(m); return m; };
+ const sujo = uniformesSujeira(), vidros = new Map(); // cada bong tem seu vidro, que perde o brilho onde suja
+ const meu = mat => { if (!mat.userData.vidro) return mat; if (!vidros.has(mat)) vidros.set(mat, vidroSujo(mat, sujo)); return vidros.get(mat); };
+ const add = (geo, mat, fn) => { const m = new THREE.Mesh(geo, meu(mat)); fn && fn(m); core.add(m); return m; };
  const w = s.paredeMm / 10, H = s.alturaCm;
  const col = p => !!s.cor && (s.colorir || []).includes(p);
  const outer = outerProfile(s);
@@ -393,7 +397,12 @@ function makeBong(s) {
  const camara = s.base.formato === 'camara';
  const Rb = Math.max(s.base.pe ? s.base.pe.diametroCm / 2 : 0, camara ? 0 : s.base.diametroCm / 2);
  const yT = camara ? s.base.topoCm : outer[outer.length - 1].y - 0.6; // onde começa o pescoço curvo
- const fx = { rIn, rt, w, percs: [] }; // geometria que a simulação de fumaça usa
+ const fx = { rIn, rt, w, H, percs: [], cadeias: [], aguas: [], geloY: s.gelo ? s.gelo.alturaCm : null }; // geometria da fumaça e da resina
+ // caminho da fumaça para a resina: cadeias de cápsulas { p, r (raio da cavidade), R (resina/tragada), u (0 bowl → 1 bocal), G (carvão) }
+ const no = (p, r, R, u, G = 0) => ({ p, r, R, u, G });
+ const cadeia = (pts, o = {}) => fx.cadeias.push({ pts, ...o });
+ const aguaMat = water.clone(), fenda = slitMat.clone(); // por bong: cada um suja no seu ritmo
+ const agua = (y0, y1, rFn) => { fx.aguas.push({ y0, y1, r: rFn }); return new THREE.Mesh(waterGeo(y0, y1, rFn), aguaMat); };
 
  // corpo (com pescoço colorido, se houver)
  const heart = s.base.formato === 'coracao';
@@ -413,12 +422,16 @@ function makeBong(s) {
   const sh = new THREE.Shape(hp);
   const g = new THREE.ExtrudeGeometry(sh, { depth: D, bevelEnabled: true, bevelThickness: 0.5, bevelSize: 0.5, bevelSegments: 6, curveSegments: 48 });
   g.translate(0, eB + 0.5, -D / 2);
-  add(g, bodyMat);
+  add(g, bodyMat, m => { m.userData.paredeIn = w; }); // película na face interna, recuada pela parede
   const y0 = eB + s.base.alturaCm * 0.62; // o tubo nasce no vão entre os lóbulos
   add(glassTube(H - y0, rt, w), bodyMat, m => { m.position.y = y0; });
- } else add(new THREE.LatheGeometry(prof[0], s.base.lados || 160), bodyMat, m => { if (s.base.lados) m.rotation.y = Math.PI / s.base.lados; });
- if (prof[1] && !heart) add(new THREE.LatheGeometry(prof[1], 160), col('pescoco') ? tint(s.cor) : glass);
- if (s.base.pe) add(footGeo(s.base.pe, s.base.diametroCm / 2), col('pe') ? tint(s.cor) : glass);
+ } else add(new THREE.LatheGeometry(prof[0], s.base.lados || 160), bodyMat, m => { if (s.base.lados) m.rotation.y = Math.PI / s.base.lados; m.userData.semFilme = true; });
+ if (prof[1] && !heart) add(new THREE.LatheGeometry(prof[1], 160), col('pescoco') ? tint(s.cor) : glass, m => { m.userData.semFilme = true; });
+ if (s.base.pe) add(footGeo(s.base.pe, s.base.diametroCm / 2), col('pe') ? tint(s.cor) : glass, m => { m.userData.semFilme = true; });
+ // cavidade da câmara: o corpo por dentro (no coração, uma placa de espessura fixa)
+ fx.camara = { y0: floorY + w, y1: camara && s.tubo.curvaGraus ? yT + 1.1 : H, r: y => Math.max(0, rIn(y)) };
+ if (heart) Object.assign(fx.camara, { zMeia: s.base.diametroCm * 0.21 + 0.5 - w, yCoracao: eB + s.base.alturaCm });
+ const filmeCorpo = heart ? [] : [filmeTorno(offsetIn(outer, w), s.base.lados || 160, s.base.lados ? Math.PI / s.base.lados : 0)];
  if (col('bocal') && !s.tubo.curvaGraus) { // borda colorida do bocal
   const rm = s.bocal.diametroCm / 2;
   add(new THREE.TorusGeometry(rm - w * 0.4, w * 0.75, 14, 64), tint(s.cor), m => { m.rotation.x = Math.PI / 2; m.position.y = H - w * 0.6; });
@@ -433,6 +446,7 @@ function makeBong(s) {
   const d = V3(-Math.sin(a), Math.cos(a), 0), end = pts[pts.length - 1].clone().addScaledVector(d, Le);
   pts.push(end);
   fx.neck = { pts: pts.map(p => p.clone()), end: end.clone(), dir: d.clone(), r: rt };
+  cadeia(pts.map((p, i) => no(p, rt * 0.97, i === pts.length - 1 ? 0.42 : 0.17 + 0.08 * i / pts.length, 0.86 + 0.11 * i / (pts.length - 1))), { parede: 0.12 });
   const mat = col('pescoco') ? tint(s.cor, true) : innerGlass;
   add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 96, rt, 28), mat);
   add(new THREE.TorusGeometry(s.bocal.diametroCm / 2 - 0.25, 0.28, 14, 48), col('bocal') ? tint(s.cor, true) : mat, m => { m.position.copy(end); orientAlong(m, d, V3(0, 0, 1)); });
@@ -441,7 +455,7 @@ function makeBong(s) {
 
  // água da base
  const kAgua = heart ? 0.42 : 1;
- if (s.agua.nivelCm > floorY + w) parts.water.add(new THREE.Mesh(waterGeo(floorY + w + 0.03, s.agua.nivelCm, y => (radiusAt(outer, y) - w * 1.15 - 0.04) * kAgua), water));
+ if (s.agua.nivelCm > floorY + w) parts.water.add(agua(floorY + w + 0.03, s.agua.nivelCm, y => (radiusAt(outer, y) - w * 1.15 - 0.04) * kAgua));
  if (col('fundo')) add(disc(rIn(floorY + w + 0.2) - 0.05, floorY + w * 0.5, 0.25), tint(s.cor, true));
 
  // divisores (pisos de vidro dentro da câmara)
@@ -481,12 +495,23 @@ function makeBong(s) {
   if (J.ramal) add(new THREE.TubeGeometry(bentPath(J.ramal.map(([x, y]) => V3(x, y, 0)), tr), 40, tr * 0.8, 20), innerGlass);
   if (J.fendas) { // percolador inline: fendas no trecho indicado
    const [a, b] = [pts[J.fendas[0]], pts[J.fendas[1]]], n = 9;
-   for (let i = 1; i < n; i++) add(new THREE.BoxGeometry(0.08, tr * 1.1, tr * 0.5), slitMat, m => { m.position.lerpVectors(a, b, i / n).add(V3(0, -tr * 0.35, tr * 0.85)); });
+   for (let i = 1; i < n; i++) add(new THREE.BoxGeometry(0.08, tr * 1.1, tr * 0.5), fenda, m => { m.position.lerpVectors(a, b, i / n).add(V3(0, -tr * 0.35, tr * 0.85)); });
   }
   const last = pts[pts.length - 1], prev = pts[pts.length - 2];
   dir = last.clone().sub(prev).normalize();
   add(glassTube(1.8, J.diametroMm / 20 + 0.3, 0.3), frosted, m => { m.position.copy(last); orientAlong(m, dir); });
   mouth = last.clone().addScaledVector(dir, 1.8);
+  // resina no braço: da junta até a câmara, mais escura logo depois de cada curva (impacto)
+  const ap = pts.slice().reverse(), braco = [no(mouth, J.diametroMm / 20, 0.7, 0.03)];
+  ap.forEach((p, i) => {
+   const u = 0.05 + 0.11 * i / (ap.length - 1);
+   if (i === 0 || i === ap.length - 1) { braco.push(no(p, tr * 0.97, i ? 0.55 : 0.65, u)); return; }
+   const k = d => Math.min(1.2, p.distanceTo(d) * 0.45);
+   braco.push(no(p.clone().lerp(ap[i - 1], k(ap[i - 1]) / p.distanceTo(ap[i - 1])), tr * 0.97, 0.6, u - 0.01),
+    no(p, tr * 0.97, 0.88, u), no(p.clone().lerp(ap[i + 1], k(ap[i + 1]) / p.distanceTo(ap[i + 1])), tr * 0.97, 0.78, u + 0.01));
+  });
+  cadeia(braco, { parede: 0.12 });
+  if (J.ramal) cadeia(J.ramal.map(([x, y], i) => no(V3(x, y, 0), tr * 0.78, 0.55, 0.16 + 0.04 * i)), { parede: 0.1 });
   if (J.suporteCm) add(new THREE.CylinderGeometry(0.35, 0.35, last.x - s.base.diametroCm / 2, 16), glass, m => {
    m.rotation.z = Math.PI / 2; m.position.set((last.x + s.base.diametroCm / 2) / 2, J.suporteCm, 0);
   });
@@ -513,16 +538,19 @@ function makeBong(s) {
   // downstem reto até perto do fundo
   const tEnd = (mouth.y - floorY - s.downstem.folgaFundoCm) / dir.y, len = tEnd + 0.2;
   const ds = new THREE.Group();
-  ds.add(new THREE.Mesh(glassTube(len, dsR, Math.min(0.18, dsR * 0.3), { closedBottom: true }), innerGlass));
-  if (J.tipo === 'removivel') { const c = new THREE.Mesh(glassTube(2, J.diametroMm / 20, 0.15), frosted); c.position.y = len - 2; ds.add(c); }
+  ds.add(new THREE.Mesh(glassTube(len, dsR, Math.min(0.18, dsR * 0.3), { closedBottom: true }), meu(innerGlass)));
+  if (J.tipo === 'removivel') { const c = new THREE.Mesh(glassTube(2, J.diametroMm / 20, 0.15), meu(frosted)); c.position.y = len - 2; ds.add(c); }
   const sh = Math.min(0.9, len * 0.15);
   for (let i = 0; i < 6; i++) {
    const a = i / 6 * Math.PI * 2;
-   const sl = new THREE.Mesh(new THREE.BoxGeometry(0.08, sh, dsR * 0.4), slitMat);
+   const sl = new THREE.Mesh(new THREE.BoxGeometry(0.08, sh, dsR * 0.4), fenda);
    sl.position.set(Math.cos(a) * dsR, sh, Math.sin(a) * dsR); sl.rotation.y = -a; ds.add(sl);
   }
   ds.position.copy(mouth).addScaledVector(dir, -tEnd); orientAlong(ds, dir); core.add(ds);
   fx.ds = { bottom: ds.position.clone(), dir: dir.clone(), r: dsR, sh };
+  // resina no downstem: escurece rumo à ponta, onde a fumaça quente encontra a água (fendas)
+  const dsIn = dsR - Math.min(0.18, dsR * 0.3), pd = k => ds.position.clone().addScaledVector(dir, k);
+  cadeia([no(mouth, dsIn, 0.72, 0.04), no(pd(sh * 2.4), dsIn, 0.84, 0.1), no(pd(sh * 1.2), dsIn, 1, 0.12), no(pd(0.05), dsIn, 1, 0.12)], { parede: Math.min(0.18, dsR * 0.3) });
  }
  parts.mouth = mouth;
 
@@ -535,20 +563,23 @@ function makeBong(s) {
    [0.3, 0.62].forEach(f => {
     for (let i = 0; i < 14; i++) {
      const a = i / 14 * Math.PI * 2;
-     add(new THREE.BoxGeometry(0.08, h * 0.22, 0.3), slitMat, m => { m.position.set(Math.cos(a) * r, y0 + h * f, Math.sin(a) * r); m.rotation.y = -a; });
+     add(new THREE.BoxGeometry(0.08, h * 0.22, 0.3), fenda, m => { m.position.set(Math.cos(a) * r, y0 + h * f, Math.sin(a) * r); m.rotation.y = -a; });
     }
    });
-   [0.15, 0.46, 0.78].forEach(f => add(new THREE.TorusGeometry(r, 0.05, 6, 64), slitMat, m => { m.rotation.x = Math.PI / 2; m.position.y = y0 + h * f; }));
-   const top = y0 + h;
+   [0.15, 0.46, 0.78].forEach(f => add(new THREE.TorusGeometry(r, 0.05, 6, 64), fenda, m => { m.rotation.x = Math.PI / 2; m.position.y = y0 + h * f; }));
+   const top = y0 + h, uP = 0.16 + 0.14 * fx.percs.length, ri = r - 0.2;
+   cadeia([0.04, 0.3, 0.46, 0.62, 0.96].map((f, i) => no(V3(0, y0 + h * f, 0), ri, [0.7, 0.95, 0.7, 0.95, 0.65][i], uP)), { parede: 0.2 });
+   if (p.hasteCm) cadeia([no(V3(0, top + 0.2, 0), p.hasteDiametroCm / 2 - 0.18, 0, 0), no(V3(0, p.hasteCm, 0), p.hasteDiametroCm / 2 - 0.18, 0, 0)], { excl: true, parede: 0.18 });
    if (p.hasteCm) { // haste vertical fechada sobre o barril
     const hr = p.hasteDiametroCm / 2;
     add(glassTube(p.hasteCm - top, hr, 0.18, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = p.hasteCm; });
     if (col('tampa')) add(new THREE.TorusGeometry(hr, 0.22, 12, 40), tint(s.cor, true), m => { m.rotation.x = Math.PI / 2; m.position.y = p.hasteCm - 0.35; });
-    parts.water.add(new THREE.Mesh(waterGeo(y0 + 0.01, top + 1.3, y => rIn(y) - 0.06), water));
+    parts.water.add(agua(y0 + 0.01, top + 1.3, y => rIn(y) - 0.06));
    } else if (J.tipo !== 'lateral') { // alimentado pela junta, sentado no fundo
     const start = V3(radiusAt(outer, J.alturaCm) - w * 0.6, J.alturaCm, 0);
     const curve = new THREE.CatmullRomCurve3([start, V3(start.x * 0.45, start.y - 0.4, 0), V3(0.15, top + 1.6, 0), V3(0, top - 0.3, 0)]);
     add(new THREE.TubeGeometry(curve, 64, 0.6, 16, false), innerGlass);
+    cadeia(curve.getPoints(12).map((q, i) => no(q, 0.58, 0.75, 0.06 + 0.1 * i / 12)), { parede: 0.12 });
    }
    fx.percs.push({ tipo: 'matrix', y: y0, h, r, top: top + 1.3 });
    percLabels.push(['percolador matrix', V3(xP, y0 + h * 0.5, 0)]);
@@ -566,26 +597,31 @@ function makeBong(s) {
     add(glassTube(h - t, 0.5, 0.12), innerGlass, m => { m.position.y = y + t; });
     add(new THREE.LatheGeometry([V(0, y + h - 0.05), V(ra + 0.35, y + h - 0.05), ...arc(ra + 0.35, y + h + 0.17, 0.22, -Math.PI / 2, Math.PI / 2, 8), V(0, y + h + 0.39)], 64), innerGlass);
    }
-   const armLen = y + h - armBottom;
+   const armLen = y + h - armBottom, uP = 0.16 + 0.14 * fx.percs.length;
+   if (rd) cadeia([no(V3(0, y + h + 0.05, 0), rd * 0.9, 0.62, uP), no(V3(0, y + h + rd * 0.45, 0), rd * 0.6, 0.55, uP)], { parede: 0.15 });
+   else cadeia([no(V3(0, y + t, 0), 0.38, 0.6, uP), no(V3(0, y + h + 0.2, 0), 0.38, 0.6, uP)], { parede: 0.12 });
    for (let i = 0; i < n; i++) {
     const a = i / n * Math.PI * 2 + 0.2;
+    const braco = k => V3(Math.cos(a) * ra, k, Math.sin(a) * ra);
+    cadeia([no(braco(y + h - 0.15), 0.22, 0.55, uP), no(braco(armBottom + 1.2), 0.22, 0.75, uP + 0.02), no(braco(armBottom + 0.2), 0.22, 1, uP + 0.03)], { parede: 0.08 });
     add(glassTube(armLen, 0.3, 0.08, { closedBottom: true }), innerGlass, m => { m.position.set(Math.cos(a) * ra, armBottom, Math.sin(a) * ra); });
-    add(new THREE.BoxGeometry(0.07, Math.min(0.8, armLen * 0.2), 0.18), slitMat, m => { m.position.set(Math.cos(a) * (ra + 0.3), armBottom + 0.6, Math.sin(a) * (ra + 0.3)); m.rotation.y = -a; });
+    add(new THREE.BoxGeometry(0.07, Math.min(0.8, armLen * 0.2), 0.18), fenda, m => { m.position.set(Math.cos(a) * (ra + 0.3), armBottom + 0.6, Math.sin(a) * (ra + 0.3)); m.rotation.y = -a; });
    }
-   if (p.divisor !== false) parts.water.add(new THREE.Mesh(waterGeo(y + t + 0.01, y + t + Math.max(1.4, armLen * 0.5), () => ri - 0.02), water));
+   if (p.divisor !== false) parts.water.add(agua(y + t + 0.01, y + t + Math.max(1.4, armLen * 0.5), () => ri - 0.02));
    fx.percs.push({ tipo: 'tree', y, h, ra, armBottom, n, divisor: p.divisor !== false,
     top: p.divisor !== false ? y + t + Math.max(1.4, armLen * 0.5) : s.agua.nivelCm });
    percLabels.push(['percolador tree', V3(xP, y + h * 0.5, 0)]);
   } else if (p.tipo === 'honeycomb') { // disco cheio de furos
    const y = p.yCm, ri = rIn(y) - 0.04, t = 0.35;
    add(disc(ri, y, t), col('perc') ? tint(s.cor, true) : innerGlass);
+   cadeia([no(V3(0, y - 0.8, 0), ri, 0.3, 0.16 + 0.14 * fx.percs.length), no(V3(0, y + t + 0.05, 0), ri, 0.85, 0.18 + 0.14 * fx.percs.length)], { parede: 0.2 });
    const dot = new THREE.CircleGeometry(0.14, 10);
    for (let r = 0.35; r < ri - 0.25; r += 0.45) {
     const n = Math.max(1, Math.round(2 * Math.PI * r / 0.45));
     for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2;
-     [y + t + 0.005, y - 0.005].forEach((yy, k) => add(dot, slitMat, m => { m.rotation.x = k ? Math.PI / 2 : -Math.PI / 2; m.position.set(Math.cos(a) * r, yy, Math.sin(a) * r); })); }
+     [y + t + 0.005, y - 0.005].forEach((yy, k) => add(dot, fenda, m => { m.rotation.x = k ? Math.PI / 2 : -Math.PI / 2; m.position.set(Math.cos(a) * r, yy, Math.sin(a) * r); })); }
    }
-   parts.water.add(new THREE.Mesh(waterGeo(y + t + 0.01, y + t + 1.2, () => ri - 0.02), water));
+   parts.water.add(agua(y + t + 0.01, y + t + 1.2, () => ri - 0.02));
    fx.percs.push({ tipo: 'matrix', y: y - 0.1, h: 0.5, r: ri * 0.7, top: y + t + 1.2 });
    percLabels.push(['percolador honeycomb', V3(xP, y, 0)]);
   } else if (p.tipo === 'ovni') { // divisor + anel com fendas + haste fechada por cúpula
@@ -595,9 +631,12 @@ function makeBong(s) {
    add(glassTube(0.9, ra, 0.2), mat, m => { m.position.y = y + t; });
    add(disc(ra, y + t + 0.9, 0.2), mat);
    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2;
-    add(new THREE.BoxGeometry(0.07, 0.6, 0.22), slitMat, m => { m.position.set(Math.cos(a) * ra, y + t + 0.45, Math.sin(a) * ra); m.rotation.y = -a; }); }
+    add(new THREE.BoxGeometry(0.07, 0.6, 0.22), fenda, m => { m.position.set(Math.cos(a) * ra, y + t + 0.45, Math.sin(a) * ra); m.rotation.y = -a; }); }
    add(glassTube(p.topoCm - y - t - 1.1, hr, 0.15, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = p.topoCm; });
-   parts.water.add(new THREE.Mesh(waterGeo(y + t + 0.01, y + t + 1.6, () => ri - 0.02), water));
+   const uO = 0.16 + 0.14 * fx.percs.length;
+   cadeia([no(V3(0, y + t + 0.05, 0), ra - 0.2, 0.8, uO), no(V3(0, y + t + 0.85, 0), ra - 0.2, 0.85, uO)], { parede: 0.2 });
+   cadeia([no(V3(0, y + t + 1.3, 0), hr - 0.15, 0, 0), no(V3(0, p.topoCm, 0), hr - 0.15, 0, 0)], { excl: true, parede: 0.15 });
+   parts.water.add(agua(y + t + 0.01, y + t + 1.6, () => ri - 0.02));
    fx.percs.push({ tipo: 'matrix', y: y + t, h: 0.9, r: ra, top: y + t + 1.6 });
    percLabels.push(['percolador ovni', V3(xP, y + 0.8, 0)]);
   } else if (p.tipo === 'cupula') { // cúpula anti-respingo no tubo, aberta embaixo
@@ -620,6 +659,12 @@ function makeBong(s) {
  const kr = Math.min(0.55, bw * 0.3);
  add(new THREE.SphereGeometry(kr, 24, 16), glass, m => { m.position.copy(bowl.position).addScaledVector(dir, bh * 0.55).add(V3(0, 0, bw + kr * 0.6)); });
  fx.bowl = { pos: bowl.position.clone(), dir: dir.clone(), bw, bh, stem, hole, sr };
+ { // bowl: carvão e resina densa do fogo até o furo e a haste
+  const O = bowl.position, pb = k => O.clone().addScaledVector(dir, k), rh = Math.max(0.05, sr - wb * 0.8);
+  const dentro = [V(bw - 2 * lip, bh), ...bezier(V(bw - 2 * lip, bh), V(bw - wb, bh * 0.6), V(hole + 0.1, bh * 0.45), V(hole, bh * 0.25), 4)];
+  cadeia([...dentro.map((q, i) => no(pb(q.y), Math.max(0.05, q.x), i ? 1 : 0.85, 0, i ? 1 : 0.55)),
+   no(pb(0.1), rh, 1, 0.02, 0.35), no(pb(-stem), rh, 0.95, 0.03, 0)], { parede: wb });
+ }
  parts.smoke = makeSmoke(s, fx);
  group.add(parts.smoke.obj);
 
@@ -629,6 +674,8 @@ function makeBong(s) {
 
  // cotas (modo um modelo)
  const box = new THREE.Box3().setFromObject(core);
+ parts.resina = makeResina({ s, fx, core, group, extras: filmeCorpo, box, aguaMat, fendaMat: fenda, U: sujo });
+ parts.resina.agua.forEach(o => parts.water.add(o));
  const xL = Math.min(-Rb, box.min.x) - 1.8;
  addDim(parts.dims, V(xL, 0), V(xL, H), `${fmt(H)} cm`, 'v');
  addDim(parts.dims, V(-Rb, 0), V(Rb, 0), `Ø ${fmt(Rb * 2)} cm`, 'h', Rb + 1.5);
@@ -680,9 +727,11 @@ let bongs = [], focus = { cx: 0, cy: 16, H: 32, W: 20 };
 
 function rebuild() {
  stageGroup.traverse(o => { if (o.isCSS2DObject) o.element.remove(); });
+ bongs.forEach(b => b.parts.resina.dispose());
  stageGroup.clear();
- const list = mode === 'single' ? [spec] : IDS.filter(id => selected.has(id)).map(id => structuredClone(BONGS[id]));
- bongs = list.map(makeBong);
+ const ids = mode === 'single' ? [currentId] : IDS.filter(id => selected.has(id));
+ const list = mode === 'single' ? [spec] : ids.map(id => structuredClone(BONGS[id]));
+ bongs = list.map((s, i) => Object.assign(makeBong(s), { id: ids[i] }));
  const gap = 6;
  let x = 0;
  bongs.forEach(b => {
@@ -700,6 +749,7 @@ function rebuild() {
  controls.maxDistance = Math.max(maxH, focus.W) * 6 + 40;
  applyToggles();
  renderInfo();
+ renderSujeira();
 }
 
 /* ---------------- painéis ---------------- */
@@ -883,17 +933,32 @@ function puffSteps() {
  ];
 }
 function startPuff() {
- bongs.forEach(b => { b.parts.smoke.reset(); b.parts.smoke.obj.visible = true; });
+ if (limpeza) fimLimpeza();
+ if (deposito) concluiDeposito();
+ bongs.forEach(b => { b.parts.smoke.reset(); b.parts.smoke.obj.visible = true; b.parts.resina.prepara(); });
  puff = { t: 0, steps: puffSteps(), cap: -1 };
+ deposito = { t: 0, ids: bongs.map(b => b.id), rapido: false };
+ legenda = null; legendaAte = 0;
  puffBtn.classList.add('run'); puffBtn.setAttribute('aria-pressed', 'true');
  puffCap.hidden = false;
+ renderSujeira(); // já dá para limpar no meio da primeira tragada
 }
-function stopPuff() {
+function stopPuff(descarta) {
  bongs.forEach(b => { b.parts.smoke.reset(); b.parts.smoke.obj.visible = false; });
  puff = null;
  puffBtn.classList.remove('run'); puffBtn.setAttribute('aria-pressed', 'false');
  puffBtn.style.setProperty('--p', 0);
- puffCap.classList.remove('on'); setTimeout(() => { if (!puff) puffCap.hidden = true; }, 400);
+ // tragada interrompida: se a fumaça já passou, a resina termina de assentar depressa
+ if (deposito) { if (descarta || deposito.t < 0.4) deposito = null; else deposito.rapido = true; }
+ if (legenda && !descarta) { mostraLegenda(legenda); legenda = null; return; }
+ escondeLegenda();
+}
+function escondeLegenda() { puffCap.classList.remove('on'); setTimeout(() => { if (!puff && !legendaAte) puffCap.hidden = true; }, 400); }
+let legenda = null, legendaAte = 0;
+function mostraLegenda(txt) {
+ puffCap.hidden = false; puffCap.textContent = txt;
+ puffCap.classList.remove('on'); void puffCap.offsetWidth; puffCap.classList.add('on');
+ legendaAte = performance.now() + 4200;
 }
 function stepPuff(dt) {
  if (!puff) return;
@@ -907,6 +972,65 @@ function stepPuff(dt) {
  if ((t > PUFF.draw && live === 0) || t > 16) stopPuff();
 }
 puffBtn.addEventListener('click', () => (puff ? stopPuff() : startPuff()));
+
+/* ---------------- resina: tragadas acumuladas por modelo ---------------- */
+const tragadas = {}; // id → tragadas desde a última limpeza
+const nDe = id => tragadas[id] || 0;
+let deposito = null; // tragada assentando: { t, ids, rapido }
+let limpeza = null;  // { t0, dur, ids }
+const limparBtn = T('clean'), sHits = T('s-hits');
+function concluiDeposito() {
+ deposito.ids.forEach(id => { tragadas[id] = Math.min(MAX_TRAGADAS, nDe(id) + 1); });
+ const n = Math.max(...deposito.ids.map(nDe));
+ deposito = null;
+ legenda = `${n}ª tragada · ${estagioCurto(n)}`;
+ if (!puff) { mostraLegenda(legenda); legenda = null; }
+ renderSujeira();
+}
+function limpar() {
+ if (puff) stopPuff(true);
+ deposito = null;
+ const ids = bongs.map(b => b.id).filter(id => nDe(id) > 0);
+ if (!ids.length) return;
+ limpeza = { t0: performance.now(), dur: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 1600, ids };
+ mostraLegenda('Limpando · álcool, sal grosso e água quente');
+}
+function fimLimpeza() { limpeza.ids.forEach(id => { tragadas[id] = 0; }); limpeza = null; renderSujeira(); }
+function renderSujeira() {
+ const n = bongs.length ? Math.max(...bongs.map(b => nDe(b.id))) : 0;
+ const badge = T('puff-n');
+ badge.hidden = !n; badge.textContent = n;
+ limparBtn.disabled = !n && !deposito;
+ sHits.value = n;
+ T('o-hits').textContent = n === 1 ? '1 tragada' : `${n} tragadas`;
+ T('dirt-note').textContent = estagio(n, bongs[0] && bongs[0].spec);
+}
+function atualizaResina(dt, now) {
+ let k = null;
+ if (limpeza) { k = Math.min(1, (now - limpeza.t0) / limpeza.dur); if (k >= 1) { fimLimpeza(); k = null; } }
+ if (deposito) {
+  deposito.t = puff && !deposito.rapido ? puff.t : deposito.t + dt * 4;
+  if (deposito.t >= FIM_DEPOSITO) concluiDeposito();
+ }
+ if (legendaAte && now > legendaAte && !puff) { legendaAte = 0; escondeLegenda(); }
+ const e = x => x < 0.5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2;
+ bongs.forEach(b => {
+  const lim = k != null && limpeza.ids.includes(b.id) ? e(k) : null;
+  b.parts.resina.update({
+   n: nDe(b.id), t: deposito && deposito.ids.includes(b.id) ? deposito.t : -1,
+   limpa: lim == null ? 1e4 : b.spec.alturaCm + 3 - (b.spec.alturaCm + 6) * lim, fLimpo: lim == null ? 1 : 1 - lim,
+   tempo: now / 1000, dt
+  });
+ });
+}
+limparBtn.addEventListener('click', limpar);
+sHits.addEventListener('input', () => {
+ if (puff) stopPuff(true);
+ deposito = null; limpeza = null;
+ const n = parseInt(sHits.value, 10);
+ bongs.forEach(b => { tragadas[b.id] = n; });
+ renderSujeira();
+});
 
 /* ---------------- texturas auxiliares ---------------- */
 function gradientTexture() {
@@ -928,7 +1052,7 @@ function blobTexture() {
 function resize() {
  const w = stage.clientWidth, h = stage.clientHeight;
  renderer.setSize(w, h, false); labels.setSize(w, h);
- smokeMaterial.uniforms.uH.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
+ smokeMaterial.uniforms.uH.value = pontosUH.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
  camera.aspect = w / h; camera.updateProjectionMatrix();
 }
 const ro = new ResizeObserver(resize); ro.observe(stage);
@@ -937,6 +1061,7 @@ let last = performance.now();
 function frame(now) {
  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
  stepPuff(dt);
+ atualizaResina(dt, now);
  if (anim) {
   const k = ease(Math.min(1, (now - anim.t0) / anim.dur));
   camera.position.lerpVectors(anim.from.p, anim.to.p, k);
