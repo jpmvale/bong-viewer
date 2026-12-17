@@ -15,6 +15,8 @@ import { makeSmoke, smokeMaterial } from './fumaca.js';
 import { propriedades, analisar, limiteNaPose, energiaLimite, chanceQuebra, razaoPara, CorpoRigido, Estilhacos, PISOS, texturaPiso, mascaraRedonda } from './queda.js';
 import { makeMao, MAO } from './escala.js';
 import { lerHash, montarLink, interpretar, entregarLink, EXIBIR } from './compartilhar.js';
+import { dados, htmlFicha, htmlTabela, FILTRO, passa, nFiltros, montaFiltros } from './ficha-ui.js';
+import { precoDe } from './ficha.js';
 import { makeResina, filmeTorno, uniformesSujeira, vidroSujo, estagio, estagioCurto, FIM_DEPOSITO, MAX_TRAGADAS, pontosUH } from './resina.js';
 
 /* ============================================================
@@ -783,7 +785,7 @@ const CATS = [
  { id: 'grandes', nome: 'Grandes', faixa: '30 cm ou mais', ok: h => h >= 30 }
 ];
 const catOf = id => CATS.find(c => c.ok(BONGS[id].alturaCm)).id;
-const idsOf = cat => IDS.filter(id => catOf(id) === cat).sort((a, b) => BONGS[a].alturaCm - BONGS[b].alturaCm);
+const idsOf = (cat, todos) => IDS.filter(id => catOf(id) === cat && (todos || passa(id, BONGS[id]))).sort((a, b) => BONGS[a].alturaCm - BONGS[b].alturaCm);
 let openCat = catOf(currentId);
 
 function renderModels() {
@@ -793,13 +795,15 @@ function renderModels() {
   const has = !cmp && ids.includes(currentId);
   return `<button data-cat="${c.id}" class="${on ? 'on' : ''}${has ? ' has' : ''}" aria-expanded="${on}" title="${c.faixa}"><b>${c.nome}</b><span>${cmp ? `${n}/${ids.length}` : ids.length}</span></button>`;
  }).join('') + `<button class="cmp ${cmp ? 'on' : ''}" id="cmp" aria-pressed="${cmp}"><b>Comparar</b><span>lado a lado</span></button>`
-  + `<button class="cmp qd ${mode === 'queda' ? 'on' : ''}" id="qbtn" aria-pressed="${mode === 'queda'}"><b>Queda</b><span>quebra ou não?</span></button>`;
+  + `<button class="cmp qd ${mode === 'queda' ? 'on' : ''}" id="qbtn" aria-pressed="${mode === 'queda'}"><b>Queda</b><span>quebra ou não?</span></button>`
+  + `<button class="cmp ft ${T('filtros').hidden ? '' : 'on'}" id="fbtn" aria-expanded="${!T('filtros').hidden}"><b>Filtros</b><span>${nFiltros() ? nFiltros() + ' ativo' + (nFiltros() > 1 ? 's' : '') : 'preço, tamanho…'}</span></button>`;
  nav.classList.toggle('multi', cmp);
  nav.setAttribute('aria-label', 'Modelos ' + CATS.find(c => c.id === openCat).nome.toLowerCase());
  nav.innerHTML = idsOf(openCat).map(id => {
   const b = BONGS[id], on = cmp ? selected.has(id) : id === currentId;
-  return `<button data-id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}"><b>${b.curto}</b><span>${fmt(b.alturaCm)} cm · ${fmt(b.paredeMm)} mm</span></button>`;
- }).join('');
+  const pr = precoDe(id);
+  return `<button data-id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}"><b>${b.curto}</b><span>${fmt(b.alturaCm)} cm · ${fmt(b.paredeMm)} mm${pr ? ' · R$ ' + Math.round(pr.preco) : ''}</span></button>`;
+ }).join('') || '<p class="vazio">Nenhum modelo desta categoria passa nos filtros.</p>';
  nav.scrollLeft = 0;
  T('cats').querySelectorAll('button[data-cat]').forEach(b => b.addEventListener('click', () => { openCat = b.dataset.cat; renderModels(); }));
  nav.querySelectorAll('button[data-id]').forEach(b => b.addEventListener('click', () => {
@@ -811,7 +815,48 @@ function renderModels() {
  }));
  T('cmp').addEventListener('click', () => { location.hash = cmp ? currentId : 'comparar'; });
  T('qbtn').addEventListener('click', () => { location.hash = mode === 'queda' ? currentId : 'queda/' + currentId; });
+ T('fbtn').addEventListener('click', () => { T('filtros').hidden = !T('filtros').hidden; if (!T('filtros').hidden) desenhaFiltros(); renderModels(); });
 }
+
+/* ---------------- ficha, tabela comparativa e filtros (src/ficha-ui.js) ---------------- */
+const desenhaFiltros = montaFiltros(T('filtros'), BONGS, {
+ total: () => IDS.filter(id => passa(id, BONGS[id])).length,
+ onMuda: () => renderModels(),
+ onComparar: () => {
+  const ok = IDS.filter(id => passa(id, BONGS[id])).sort((a, b) => (precoDe(a)?.preco ?? 1e9) - (precoDe(b)?.preco ?? 1e9)).slice(0, 10);
+  selected.clear(); ok.forEach(id => selected.add(id));
+  T('filtros').hidden = true; tabelaAberta = true;
+  if (mode === 'compare') { renderModels(); rebuild(); view('iso'); } else location.hash = 'comparar';
+ }
+});
+const quedaCache = {}; // id|piso → { P, an } dos modelos do catálogo (no Comparar)
+let tabelaAberta = innerWidth > 820, fichaTimer = 0;
+function renderFicha() {
+ const pisoNome = PISOS[Q.piso].nome.toLowerCase();
+ if (mode === 'single' && bongs[0]) {
+  T('ficha').innerHTML = htmlFicha(dados(currentId, spec, bongs[0].fx, Q.P, Q.an, BONGS[currentId]), pisoNome);
+ }
+ const tb = T('tabela'), cmp = mode === 'compare';
+ T('tab-btn').hidden = !cmp;
+ T('tab-btn').classList.toggle('on', cmp && tabelaAberta); T('tab-btn').setAttribute('aria-pressed', String(cmp && tabelaAberta));
+ tb.hidden = !(cmp && tabelaAberta);
+ T('specs').hidden = cmp && tabelaAberta; // a tabela já mostra o mesmo
+ if (!cmp || !tabelaAberta) return;
+ const lista = bongs.map(b => { const c = quedaCache[b.id + '|' + Q.piso]; return dados(b.id, b.spec, b.fx, c && c.P, c && c.an, BONGS[b.id]); });
+ tb.innerHTML = htmlTabela(lista, PISOS[Q.piso].nome);
+ const dock = document.querySelector('.dock'); tb.style.bottom = (innerHeight - dock.getBoundingClientRect().top + 10) + 'px'; // acima do dock, que pode quebrar em duas linhas
+ T('tb-fechar').addEventListener('click', () => { tabelaAberta = false; renderFicha(); });
+ // peso e quebra custam alguns ms por bong: um por vez, sem travar a animação
+ clearTimeout(fichaTimer);
+ const falta = bongs.find(b => !quedaCache[b.id + '|' + Q.piso]);
+ if (falta) fichaTimer = setTimeout(() => {
+  if (mode !== 'compare' || !bongs.includes(falta)) return;
+  const k = falta.id + '|' + Q.piso, P = (Object.entries(quedaCache).find(([c]) => c.startsWith(falta.id + '|')) || [])[1]?.P || propriedades(falta, false);
+  quedaCache[k] = { P, an: analisar(P, Q.piso) };
+  renderFicha();
+ }, 30);
+}
+T('tab-btn').addEventListener('click', () => { tabelaAberta = !tabelaAberta; renderFicha(); });
 
 function renderInfo() {
  const cmp = mode === 'compare', qd = mode === 'queda';
@@ -820,6 +865,8 @@ function renderInfo() {
  T('puff').hidden = T('clean').hidden = T('sec-resina').hidden = qd;
  T('fix').hidden = T('rec').hidden = T('row-ang').hidden = T('q-ultima').hidden = !qd;
  T('sec-queda').hidden = cmp;
+ T('sec-ficha').hidden = cmp || qd;
+ renderFicha();
  ['t-dims', 't-ref', 't-mao', 't-spin'].forEach(id => { T(id).closest('label').hidden = qd; });
  T('ar').hidden = qd;
  T('go-queda').hidden = qd;
@@ -918,7 +965,7 @@ T('menu').addEventListener('click', () => T('panel').classList.toggle('open'));
 function route(instant) {
  const { rota: h, params } = lerHash(), L = interpretar(params);
  if (L.selecionados && L.selecionados.some(id => BONGS[id])) { selected.clear(); L.selecionados.filter(id => BONGS[id]).forEach(id => selected.add(id)); }
- if (h === 'comparar') { mode = 'compare'; if (!selected.size) idsOf(openCat).forEach(id => selected.add(id)); }
+ if (h === 'comparar') { mode = 'compare'; if (!selected.size) (idsOf(openCat).length ? idsOf(openCat) : idsOf(openCat, true)).forEach(id => selected.add(id)); }
  else { const qd = h.startsWith('queda'), id = qd ? h.slice(6) : h; mode = qd ? 'queda' : 'single'; if (BONGS[id]) currentId = id; openCat = catOf(currentId); spec = structuredClone(BONGS[currentId]); T('t-ref').checked = !!spec.escala; renderSliders(); }
  renderModels(); rebuild(); view('iso', instant);
  if (params) aplicaLink(L);
@@ -1154,6 +1201,7 @@ function renderQueda() {
   T('specs').innerHTML = [['Altura', `${fmt(s.alturaCm)} cm`], ['Vidro', `${fmt(s.paredeMm)} mm`], ['Peso', kg(P.massa)], ['Limite (50%)', cm(an.minimo)], ['Piso', PISOS[Q.piso].nome]]
    .map(([k, v]) => `<div class="chip"><b>${v}</b><span>${k}</span></div>`).join('');
  }
+ renderFicha();
 }
 
 function corAgua() { return new THREE.Color(0xa9dcef).lerp(new THREE.Color(0x8c5a22), Math.min(1, nDe(currentId) / 80)); }

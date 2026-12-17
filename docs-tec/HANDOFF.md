@@ -42,7 +42,16 @@ Escala humana, AR e links (17/12/2026):
   `blob:`, que é navegação). Sem teste em aparelho real ainda: o USDZ foi conferido no headless
   (escala em metros), o WebXR não tem como rodar sem celular.
 
+Ficha do bong (`src/ficha.js`, `src/ficha-ui.js`, 17/12/2026): no painel, preço do Mercado Livre com
+botão para o anúncio, fumaça que cabe (ml), resfriamento estimado sem gelo, peso e altura de quebra.
+No `#comparar`, botão Ficha comparativa abre a tabela lado a lado com o melhor de cada linha em
+destaque. Botão Filtros (preço, altura, espessura, percolador, só à venda) filtra a lista e manda os
+filtrados para o Comparar. Modelo físico em `fisica-resfriamento.md`. Preços em `src/precos.json`.
+
 ## Próximos passos
+
+- Preço diário automático: a página do ML bloqueia robôs e a API oficial pede um app do dono no
+  developers.mercadolivre.com.br. Hoje o JSON foi preenchido pelo Chrome do dono.
 
 - Métricas de acesso (pulso): o site ainda não tem a tag do Umami.
 - Sonda externa: não criada, pela cota do Synthetic Monitoring (mesma situação do `tokens`).
