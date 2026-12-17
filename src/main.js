@@ -123,7 +123,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 1.1;
 
-const camera = new THREE.PerspectiveCamera(32, 1, 0.2, 800);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.2, 9000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
@@ -135,11 +135,45 @@ const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(30, 50, 
 const rim = new THREE.DirectionalLight(0xbfe9ff, 1.6); rim.position.set(-35, 25, -30); scene.add(rim);
 scene.add(new THREE.HemisphereLight(0xdfefff, 0x05070a, 0.3));
 
-const floor = new THREE.Mesh(new THREE.CircleGeometry(600, 96),
+// chão sem fim: disco grande que acompanha a câmera, e a grade é desenhada no shader
+// (1 cm, com linha mais forte a cada 10 cm) e some aos poucos num horizonte escuro
+const FLOOR_R = 6000;
+const floor = new THREE.Mesh(new THREE.CircleGeometry(FLOOR_R, 128),
  new THREE.MeshStandardMaterial({ color: 0x07090b, roughness: 1, metalness: 0, envMapIntensity: 0.12 }));
 floor.rotation.x = -Math.PI / 2; scene.add(floor);
-const grid = new THREE.GridHelper(120, 120, 0x2b3a44, 0x1b242b);
-grid.position.y = 0.01; grid.material.transparent = true; grid.material.opacity = 0.55; scene.add(grid);
+const grid = new THREE.Mesh(new THREE.CircleGeometry(FLOOR_R, 128), new THREE.ShaderMaterial({
+ transparent: true, depthWrite: false,
+ polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, // longe, sem isso o chão atravessa a grade
+ uniforms: {
+  uMinor: { value: new THREE.Color(0x1b242b) }, uMajor: { value: new THREE.Color(0x2b3a44) },
+  uHaze: { value: new THREE.Color(0x151b20) }, uOpacity: { value: 0.55 }, uFade: { value: 200 }
+ },
+ vertexShader: `varying vec3 vW;
+  void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+ fragmentShader: `uniform vec3 uMinor, uMajor, uHaze; uniform float uOpacity, uFade; varying vec3 vW;
+  float lines(vec2 p, float cell) {
+   vec2 c = p / cell, d = fwidth(c), g = abs(fract(c - 0.5) - 0.5) / d;
+   float l = 1.0 - min(min(g.x, g.y), 1.0);
+   return l * (1.0 - smoothstep(0.12, 0.3, max(d.x, d.y))); // some antes de virar moiré
+  }
+  void main() {
+   float minor = lines(vW.xz, 1.0), major = lines(vW.xz, 10.0);
+   float dist = length(vW - cameraPosition);
+   float fade = 1.0 - smoothstep(uFade * 0.15, uFade, dist);
+   float a = max(minor, major) * uOpacity * fade;
+   float haze = smoothstep(uFade * 0.4, uFade * 2.2, dist); // o chão escurece rumo ao horizonte
+   float alpha = a + haze * (1.0 - a);
+   if (alpha < 0.003) discard;
+   gl_FragColor = vec4(mix(mix(uMinor, uMajor, major), uHaze, haze * (1.0 - a) / alpha), alpha);
+   #include <colorspace_fragment>
+  }`
+}));
+grid.rotation.x = -Math.PI / 2; grid.position.y = 0.01; scene.add(grid);
+function followFloor() {
+ floor.position.x = grid.position.x = Math.round(camera.position.x / 10) * 10;
+ floor.position.z = grid.position.z = Math.round(camera.position.z / 10) * 10;
+ grid.material.uniforms.uFade.value = Math.max(160, camera.position.distanceTo(controls.target) * 3);
+}
 const blobMap = blobTexture();
 
 /* ---------------- materiais ---------------- */
@@ -910,6 +944,7 @@ function frame(now) {
   if (k >= 1) anim = null;
  }
  controls.update();
+ followFloor();
  renderer.render(scene, camera);
  labels.render(scene, camera);
 }
