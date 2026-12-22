@@ -87,3 +87,36 @@ principal, contra a altura do anúncio. Campos novos:
 - `corOpaca`, `bolinhas` [x, y, z, raio] e `mandala` (desenho no fundo).
 
 Continua fora: logotipos impressos e a profundidade real do Coração, que nenhuma foto mostra bem.
+
+## Rodada 4 (22/12/2026): mais 10 mais vendidos, qualquer preço
+
+Pedido: "Agora pegue mais modelos do mercado livre". O ranking oficial (MLB278284) já estava todo no site,
+salvo acessórios, acrílico e repetidos; os novos vieram das buscas "bong vidro", "ice bong vidro",
+"bong vidro percolator", "bong vidro beaker", "bong gosesh", "bong andura" e "bong vidro colorido",
+ordenadas pelo selo de vendidos (+1000 a +25). Ficaram de fora: o Matrix 15 de pescoço curvo e o
+Difusor A+ (mesmo desenho do Dupla Função 18 e do 15), o Matrix Verde (cor do Matrix Azul 22), o
+Matrix "The Best" 18, o Tree e o Gelo 32 em outros anúncios, o Mini 14 e o Bongo 15 (iguais ao RedFire 15),
+o Andurá 11 do kit (é o Andurá Mini), pipes de metal e peças de reposição.
+
+| id | anúncio | vendidos | preço |
+|---|---|---|---|
+| andura-percolator-28 | Bong de Vidro Ice Percolator + Brindes (Andurá) | +1000 | R$ 270 |
+| gosesh-matrix-15 | Ice Bong Percolator Matrix Grosso 5mm Gosesh (azul, reto) | +1000 | R$ 149 |
+| king-bong-27 | Bong de Vidro Cristal Jah Bless Azul King Bong | +500 | R$ 174 |
+| andura-oleo-11 | Mini Bong para Óleo com Borracha Andurá | +500 | R$ 37 |
+| proveta-28 | Bong de Vidro Reto 28cm Proveta | +100 | R$ 89 |
+| crystal-beaker-16 | Ice Bong Crystal Beaker Portátil 5mm | +100 | R$ 110 |
+| hidropipe-espiral-12 | Hidropipe Duplo Percolator Oil Dab | +100 | R$ 106 |
+| gosesh-ice-22 | Ice Bong 22cm com Trava de Gelo Gosesh | +50 | R$ 78 |
+| gosesh-pyramid-22 | Ice Bong Pyramid 22cm Base Quadrada Gosesh | +25 | R$ 179 |
+| gosesh-furta-cor-21 | Ice Bong 21cm Grosso 5mm Gosesh (furta-cor) | +25 | R$ 199 |
+
+Preços do cartão da busca em 22/12 (sem centavos). Campos novos no gerador: `base.lados` agora faceta
+de verdade (o perfil é a distância até a face e o torno vai até as arestas), `iridescente`, `corIntensa`,
+`bowl.tipo: 'oleo'` (haste, curva e bola; `curvaCm`, `quedaCm`, `lado`, `hasteDiametroCm`),
+`tubo.lateral` (bocal reto fora do eixo; o centro fica com a junta), `junta.espiral`, `junta.corBraco`
+e `colorir` com `bracos`, `junta` e `espiral`. Comparação foto x modelo em
+`/mnt/project-files/piloto-importacao/comparacao-rodada4.png` (fotos do ML fora do repositório).
+
+Limites: logotipos fora; a pirâmide tem água redonda por dentro; o furta-cor é uma película só, sem o
+arco-íris forte da foto; a mangueira do hidropipe não foi modelada.

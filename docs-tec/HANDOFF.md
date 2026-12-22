@@ -76,6 +76,10 @@ em `piloto-importacao.md` (Rodada 3). Pontos não óbvios:
 - `slitMat` (fendas) usa CustomBlending na lista opaca, como a fumaça, para aparecer através do vidro.
 - O Recycler do anúncio não tem laço de retorno, apesar do nome: é um tubo inline com bulbo furado.
 
+Rodada 4 de importação (22/12/2026): mais 10 mais vendidos de vidro, de qualquer preço (34 modelos no site).
+Lista, exclusões e campos novos (`iridescente`, `bowl.tipo: 'oleo'`, `tubo.lateral`, `junta.espiral`,
+`base.lados` facetado de verdade) em `piloto-importacao.md` (Rodada 4).
+
 Cenários e som (`src/cenarios.js`, `src/som.js`, 22/12/2026): estúdio, sala, luz do dia e neon, com
 bolhas e vidro quebrando sintetizados no navegador. Ver `cenarios-e-som.md`.
 
