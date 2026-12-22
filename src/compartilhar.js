@@ -8,6 +8,7 @@
    c  câmera (posição e alvo, em cm, 1 casa)    n  tragadas desde a última limpeza
    x  o que está ligado no painel (letras de EXIBIR abaixo; ausente = padrão do modelo)
    s  modelos no Comparar                       p  piso do teste de queda   a  ângulo ao soltar
+   e  cenário (estudio, sala, dia, neon)
    ar=1  pede para destacar o botão de AR (link aberto pelo QR code no celular)
 
    A parte antes do "?" continua sendo a rota de sempre, então links antigos seguem valendo.
@@ -27,12 +28,13 @@ export function lerHash(hash = location.hash) {
 const num = v => String(Math.round(v * 10) / 10);
 
 /* estado → URL completa */
-export function montarLink({ rota, camera, alvo, tragadas, ligados, selecionados, piso, angulo, ar }) {
+export function montarLink({ rota, camera, alvo, tragadas, ligados, selecionados, piso, angulo, cenario, ar }) {
  const p = new URLSearchParams();
  if (selecionados && selecionados.length) p.set('s', selecionados.join(','));
  if (camera && alvo) p.set('c', [camera.x, camera.y, camera.z, alvo.x, alvo.y, alvo.z].map(num).join(','));
  if (tragadas) p.set('n', String(tragadas));
  if (ligados) p.set('x', Object.entries(EXIBIR).filter(([, id]) => ligados[id]).map(([k]) => k).join('') || '-');
+ if (cenario) p.set('e', cenario);
  if (piso) p.set('p', piso);
  if (angulo) p.set('a', String(angulo));
  if (ar) p.set('ar', '1');
@@ -52,6 +54,7 @@ export function interpretar(params) {
  if (params.n != null) { const n = parseInt(params.n, 10); if (Number.isFinite(n) && n >= 0) out.tragadas = n; }
  if (params.x != null) out.ligados = Object.fromEntries(Object.entries(EXIBIR).map(([k, id]) => [id, params.x.includes(k)]));
  if (params.s) out.selecionados = params.s.split(',').filter(Boolean);
+ if (params.e) out.cenario = params.e;
  if (params.p) out.piso = params.p;
  if (params.a != null) { const a = parseInt(params.a, 10); if (Number.isFinite(a)) out.angulo = Math.max(0, Math.min(180, a)); }
  if (params.ar) out.ar = true;

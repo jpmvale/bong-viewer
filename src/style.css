@@ -212,3 +212,22 @@ button,.tg,.sl input,summary,a{touch-action:manipulation}
  aside,.filtros{left:auto;right:max(8px,env(safe-area-inset-right));width:300px;max-height:calc(100% - var(--dock,62px) - var(--topo,56px) - 14px)}
  .tabela{max-height:60%}
 }
+
+/* cenários e som (src/cenarios.js, src/som.js) */
+#stage canvas{transition:opacity .18s}
+#stage.trocando canvas{opacity:0}
+.cenarios{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:16px}
+.cenarios button{display:flex;align-items:center;gap:8px;padding:0 10px}
+.cenarios i{flex:none;width:18px;height:18px;border-radius:50%;border:1px solid rgba(255,255,255,.25)}
+.cenarios [data-cenario=estudio] i{background:linear-gradient(#2a3640,#0b0e11)}
+.cenarios [data-cenario=sala] i{background:linear-gradient(#ffc27d 25%,#8a5a38 60%,#4a2c1a)}
+.cenarios [data-cenario=dia] i{background:linear-gradient(#7db8f0 45%,#6f9447 50% 70%,#d3ccc0 72%)}
+.cenarios [data-cenario=neon] i{background:linear-gradient(115deg,#ff2fa8,#5a2bd6 50%,#1fe0ff)}
+.som{display:grid;place-items:center;padding:0 11px}
+.som .xis,.som.mudo .ondas{display:none}
+.som.mudo{color:var(--mute)}
+.som.mudo .xis{display:inline}
+body:not([data-cenario=estudio]){--panel:rgba(16,20,25,.86);--mute:#a9b5be}
+body:not([data-cenario=estudio]) :is(h1,.sub,.hint){text-shadow:0 0 18px rgba(0,0,0,.7),0 1px 5px rgba(0,0,0,.6)}
+body:not([data-cenario=estudio]) :is(.sub,.hint){color:#f1f5f7}
+body.claro header>:is(h1,.sub,.hint){color:#10202a;text-shadow:0 0 16px rgba(255,255,255,.75),0 0 3px rgba(255,255,255,.5)}

@@ -313,7 +313,9 @@ export class Estilhacos {
  material(base, w) {
   const k = base.uuid + w.toFixed(2);
   if (!this.mats.has(k)) {
-   const m = base.clone(); m.side = THREE.DoubleSide; m.thickness = Math.max(0.2, w); m.onBeforeCompile = () => {}; m.customProgramCacheKey = () => 'caco';
+   const m = base.clone(); m.side = THREE.DoubleSide; m.thickness = Math.max(0.2, w);
+   m.transmission = 0.93; m.envMapIntensity = 1.5; // a borda quebrada espalha luz
+   m.onBeforeCompile = () => {}; m.customProgramCacheKey = () => 'caco';
    this.mats.set(k, m);
   }
   return this.mats.get(k);
@@ -371,7 +373,7 @@ export class Estilhacos {
   porMat.forEach(lista => {
    const im = new THREE.InstancedMesh(GEOS[lista[0].geo], lista[0].mat, lista.length);
    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-   im.frustumCulled = false;
+   im.frustumCulled = false; im.castShadow = true;
    lista.forEach((cc, j) => { cc.im = im; cc.j = j; });
    this.obj.add(im); this.malhas.push(im);
   });
@@ -396,8 +398,7 @@ export class Estilhacos {
    this.gotas.userData = { v: gv }; this.gotas.frustumCulled = false; this.obj.add(this.gotas);
    const R = THREE.MathUtils.clamp(Math.sqrt(agua.volume / (Math.PI * 0.18)), 4, 70);
    this.poca = new THREE.Mesh(new THREE.CircleGeometry(1, 64), new THREE.MeshStandardMaterial({
-    color: agua.cor.clone().multiplyScalar(0.12), roughness: 0.12, metalness: 0, transparent: true, opacity: 0.55, envMapIntensity: 0.25, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12
+    color: agua.cor.clone().multiplyScalar(0.12), roughness: 0.12, metalness: 0, transparent: true, opacity: 0.55, envMapIntensity: 0.25, depthWrite: false
    }));
    this.poca.rotation.x = -Math.PI / 2; this.poca.position.set(agua.centro.x, 0.04, agua.centro.z);
    this.poca.userData = { R, t: 0 }; this.poca.scale.setScalar(0.01); this.obj.add(this.poca);

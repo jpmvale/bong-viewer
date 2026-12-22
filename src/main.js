@@ -17,6 +17,8 @@ import { makeOndas, aguaViva, makeAgua } from './agua.js';
 import { makeCubos, efeitoGelo, duracaoGelo, restaGelo, grausTxt, nTragadas } from './gelo.js';
 import './puxada.js';
 import { makeMao, MAO } from './escala.js';
+import { CENARIOS, makeCenarios } from './cenarios.js';
+import { makeSom } from './som.js';
 import { lerHash, montarLink, interpretar, entregarLink, EXIBIR } from './compartilhar.js';
 import { dados, htmlFicha, htmlTabela, FILTRO, passa, nFiltros, montaFiltros } from './ficha-ui.js';
 import { precoDe } from './ficha.js';
@@ -151,17 +153,19 @@ controls.autoRotateSpeed = 1.2;
 
 const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(30, 50, 25); scene.add(key);
 const rim = new THREE.DirectionalLight(0xbfe9ff, 1.6); rim.position.set(-35, 25, -30); scene.add(rim);
-scene.add(new THREE.HemisphereLight(0xdfefff, 0x05070a, 0.3));
+const hemi = new THREE.HemisphereLight(0xdfefff, 0x05070a, 0.3); scene.add(hemi);
 
 // chão sem fim: disco grande que acompanha a câmera, e a grade é desenhada no shader
 // (1 cm, com linha mais forte a cada 10 cm) e some aos poucos num horizonte escuro
 const FLOOR_R = 6000;
 const floor = new THREE.Mesh(new THREE.CircleGeometry(FLOOR_R, 128),
- new THREE.MeshStandardMaterial({ color: 0x07090b, roughness: 1, metalness: 0, envMapIntensity: 0.12 }));
+ new THREE.MeshStandardMaterial({ color: 0x07090b, roughness: 1, metalness: 0, envMapIntensity: 0.12,
+  // o chão recua no teste de profundidade para grade, piso e sombras ficarem por cima dele ao longe. Puxar essas
+  // camadas para a frente tem o mesmo efeito no chão, mas tampa o que está deitado nele (os cacos da queda)
+  polygonOffset: true, polygonOffsetFactor: 5, polygonOffsetUnits: 10 }));
 floor.rotation.x = -Math.PI / 2; scene.add(floor);
 const grid = new THREE.Mesh(new THREE.CircleGeometry(FLOOR_R, 128), new THREE.ShaderMaterial({
  transparent: true, depthWrite: false,
- polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8, // longe, sem isso o chão atravessa a grade
  uniforms: {
   uMinor: { value: new THREE.Color(0x1b242b) }, uMajor: { value: new THREE.Color(0x2b3a44) },
   uHaze: { value: new THREE.Color(0x151b20) }, uOpacity: { value: 0.55 }, uFade: { value: 200 }
@@ -203,7 +207,7 @@ const vivos = []; // () => true enquanto a cena se mexe em repouso (água suja c
  addEventListener(ev, e => { if (ev !== 'pointermove' || e.buttons) acorda(); }, { capture: true, passive: true }));
 controls.addEventListener('change', () => acorda(300)); // inclui o amortecimento depois de soltar
 // o celular pode derrubar o contexto WebGL em segundo plano: o three refaz quase tudo, menos o ambiente
-renderer.domElement.addEventListener('webglcontextrestored', () => { criaAmbiente(); acorda(); });
+renderer.domElement.addEventListener('webglcontextrestored', () => { criaAmbiente(); cenarios.refaz(scene.environment); acorda(); });
 
 /* ---------------- materiais ---------------- */
 // corpo: FrontSide. Peças internas: DoubleSide, para aparecerem através do corpo.
@@ -797,8 +801,11 @@ mao.visible = false; scene.add(mao);
 
 /* ---------------- cena: um modelo ou vários lado a lado ---------------- */
 const stageGroup = new THREE.Group(); scene.add(stageGroup);
+const som = makeSom();
+let cenarios = null; // criado depois do piso da queda, que ele também ilumina
 let bongs = [], focus = { cx: 0, cy: 16, H: 32, W: 20 };
 
+let ajustaCenario = () => {};
 function rebuild() {
  stageGroup.traverse(o => { if (o.isCSS2DObject) o.element.remove(); });
  if (limpeza) fimLimpeza();
@@ -838,6 +845,8 @@ function rebuild() {
  patch.visible = sombraQ.visible = mode === 'queda';
  regua.visible = false;
  bongs.forEach(b => { b.parts.sombra.visible = mode !== 'queda'; });
+ ajustaCenario = () => cenarios.ajusta({ min: all.min.x, max: all.max.x, fundo: all.max.z - all.min.z, H: maxH, bongs, referencias: [lighter, mao], queda: mode === 'queda' });
+ ajustaCenario();
  applyToggles();
  renderInfo();
  renderSujeira();
@@ -1112,11 +1121,13 @@ function startPuff() {
  puff = { t: 0, steps: puffSteps(), cap: -1 };
  deposito = { t: 0, ids: bongs.map(b => b.id), rapido: false };
  legenda = null; legendaAte = 0;
+ som.comecaTragada(bongs);
  puffBtn.classList.add('run'); puffBtn.setAttribute('aria-pressed', 'true');
  puffCap.hidden = false;
  renderSujeira(); // já dá para limpar no meio da primeira tragada
 }
 function stopPuff(descarta) {
+ som.paraTragada();
  bongs.forEach(b => { b.parts.smoke.reset(); b.parts.smoke.obj.visible = false; });
  puff = null; renderGelo();
  puffBtn.classList.remove('run'); puffBtn.setAttribute('aria-pressed', 'false');
@@ -1139,6 +1150,7 @@ function stepPuff(dt) {
  const t = puff.t, S = forca(t);
  let live = 0;
  bongs.forEach(b => { b.parts.smoke.obj.visible = true; live += b.parts.smoke.update(dt, t, S, t < PUFF.draw); });
+ som.atualizaTragada(t < PUFF.fim ? S : S * Math.max(0, 1 - (t - PUFF.fim) / 1.2), t < PUFF.draw, bongs); // o fôlego acaba antes da última fumaça sair
  puffBtn.style.setProperty('--p', Math.min(1, t / (PUFF.fim + 1.5)));
  let k = 0; puff.steps.forEach(([t0], i) => { if (t >= t0) k = i; });
  if (k !== puff.cap) { puff.cap = k; puffCap.textContent = puff.steps[k][1]; puffCap.classList.remove('on'); void puffCap.offsetWidth; puffCap.classList.add('on'); }
@@ -1326,9 +1338,10 @@ const reduzMov = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 // área de queda com o piso escolhido, sumindo nas bordas
 const PATCH = 110, texPiso = {};
 const patch = new THREE.Mesh(new THREE.CircleGeometry(PATCH, 96), new THREE.MeshStandardMaterial({
- transparent: true, alphaMap: mascaraRedonda(), depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -10
+ transparent: true, alphaMap: mascaraRedonda(), depthWrite: false
 }));
 patch.rotation.x = -Math.PI / 2; patch.position.y = 0.015; patch.visible = false; scene.add(patch);
+cenarios = makeCenarios({ scene, renderer, key, rim, hemi, floor, grid, patch });
 function aplicaPiso() {
  const m = patch.material;
  m.map = texPiso[Q.piso] || (texPiso[Q.piso] = texturaPiso(Q.piso, PATCH * 2));
@@ -1391,7 +1404,10 @@ function renderBotoesQueda() {
  recBtn.disabled = quebrado || Q.estado === 'consertando';
 }
 
+let timerSom = 0;
 function renderQueda() {
+ clearTimeout(timerSom);
+ if (mode === 'queda') timerSom = setTimeout(() => som.prepara(vidroDaQueda()), 400);
  T('pisos').innerHTML = Object.entries(PISOS).map(([k, p]) => `<button data-piso="${k}" class="${k === Q.piso ? 'on' : ''}" aria-pressed="${k === Q.piso}">${p.nome}</button>`).join('');
  T('pisos').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
   Q.piso = b.dataset.piso; aplicaPiso();
@@ -1415,10 +1431,13 @@ function renderQueda() {
 
 function corAgua() { return new THREE.Color(0xa9dcef).lerp(new THREE.Color(0x8c5a22), Math.min(1, nDe(currentId) / 80)); }
 
+const vidroDaQueda = () => ({ w: spec.paredeMm, H: spec.alturaCm, piso: Q.piso });
 function aoImpacto(E, c, ponto, vn) {
  const U = energiaLimite(c.zona, Q.piso, Q.corpo.q), p = chanceQuebra(E, U);
- if (p < 0.005 && !Q.primeiro) return false; // quiques leves não contam
+ const vidro = vidroDaQueda();
+ if (p < 0.005 && !Q.primeiro) { som.toque(vidro, vn / 500); return false; } // quiques leves não contam
  const quebra = Math.random() < p;
+ if (quebra) som.quebra(vidro, E); else som.toque(vidro, vn / 300);
  const r = { altura: Q.alturaSolta, v: vn / 100, E, p, zona: c.zona.nome, quebra, quique: !Q.primeiro };
  Q.primeiro = false; Q.ultima = r;
  mostraLegenda(quebra ? `Quebrou! Bateu ${r.zona} a ${fmt(r.v)} m/s · a chance era de ${pct(p)}`
@@ -1559,6 +1578,7 @@ function stepQueda(dt) {
 
 /* ---------------- link compartilhável (src/compartilhar.js) ---------------- */
 function aplicaLink(L) {
+ if (L.cenario) mudaCenario(L.cenario);
  if (L.ligados) { Object.entries(L.ligados).forEach(([id, v]) => { T(id).checked = v; }); applyToggles(); }
  if (L.tragadas != null && mode !== 'queda') {
   deposito = null; limpeza = null;
@@ -1585,7 +1605,7 @@ function linkAtual(extra) {
   rota, camera: camera.position, alvo: controls.target, ligados,
   tragadas: mode === 'queda' ? 0 : n,
   selecionados: mode === 'compare' ? IDS.filter(id => selected.has(id)) : null,
-  piso: mode === 'queda' ? Q.piso : null, angulo: mode === 'queda' ? Q.ang : 0, ...extra
+  cenario: cenarios.atual, piso: mode === 'queda' ? Q.piso : null, angulo: mode === 'queda' ? Q.ang : 0, ...extra
  });
 }
 T('share').addEventListener('click', async () => {
@@ -1595,6 +1615,29 @@ T('share').addEventListener('click', async () => {
  mostraLegenda(r === 'copiado' ? 'Link copiado · abre com este ângulo, sujeira e modelos'
   : r === 'compartilhado' ? 'Link compartilhado' : r === 'cancelado' ? 'Compartilhamento cancelado' : 'O link está na barra de endereço');
 });
+
+/* ---------------- cenários e som (src/cenarios.js, src/som.js) ---------------- */
+const lembra = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
+function mudaCenario(id, guarda) {
+ if (!CENARIOS[id]) id = 'estudio';
+ cenarios.aplica(id); som.lugar(id); acorda();
+ dimLine.color.set(cenarios.claro ? 0x0b5a72 : 0x7fe3ff);
+ T('cenarios').querySelectorAll('button').forEach(b => { const on = b.dataset.cenario === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+ if (guarda) lembra('cenario', id);
+}
+T('cenarios').innerHTML = Object.entries(CENARIOS).map(([id, c]) => `<button data-cenario="${id}" aria-pressed="false"><i></i>${c.nome}</button>`).join('');
+T('cenarios').querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+ if (b.dataset.cenario === cenarios.atual) return;
+ stage.classList.add('trocando'); // escurece enquanto o cenário é montado
+ setTimeout(() => { mudaCenario(b.dataset.cenario, true); requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.remove('trocando'))); }, reduzMov() ? 0 : 180);
+}));
+const somBtn = T('som');
+function renderSom() {
+ somBtn.setAttribute('aria-pressed', String(som.ligado)); somBtn.classList.toggle('mudo', !som.ligado);
+ somBtn.title = somBtn.ariaLabel = som.ligado ? 'Desligar o som' : 'Ligar o som';
+}
+somBtn.addEventListener('click', () => { som.liga(!som.ligado); if (som.ligado && puff) som.comecaTragada(bongs); renderSom(); });
+renderSom();
 
 /* ---------------- AR: tamanho real na mesa (src/ar.js) ---------------- */
 let arOcupado = false;
@@ -1694,6 +1737,7 @@ function separaEtiquetas() {
 }
 
 resize();
+mudaCenario(lembra('cenario') || 'estudio');
 route(true);
 enquadre.salta();
 if (startView !== 'iso') view(startView, true);

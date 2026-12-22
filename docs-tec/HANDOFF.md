@@ -76,6 +76,9 @@ em `piloto-importacao.md` (Rodada 3). Pontos não óbvios:
 - `slitMat` (fendas) usa CustomBlending na lista opaca, como a fumaça, para aparecer através do vidro.
 - O Recycler do anúncio não tem laço de retorno, apesar do nome: é um tubo inline com bulbo furado.
 
+Cenários e som (`src/cenarios.js`, `src/som.js`, 22/12/2026): estúdio, sala, luz do dia e neon, com
+bolhas e vidro quebrando sintetizados no navegador. Ver `cenarios-e-som.md`.
+
 Água, gelo e puxada (22/12/2026): a água ganhou superfície que ondula, bolhas, espuma e respingos
 (`src/agua.js`, `agua.md`); o gelo esfria a fumaça e derrete a cada tragada, com o botão Repor o gelo
 (`src/gelo.js`); e a ficha e a tabela têm a força da puxada, de 0 a 10 (`src/puxada.js`). Contas em
