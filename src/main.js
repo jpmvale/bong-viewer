@@ -17,6 +17,7 @@ import { makeMao, MAO } from './escala.js';
 import { lerHash, montarLink, interpretar, entregarLink, EXIBIR } from './compartilhar.js';
 import { dados, htmlFicha, htmlTabela, FILTRO, passa, nFiltros, montaFiltros } from './ficha-ui.js';
 import { precoDe } from './ficha.js';
+import { telaPequena, criaQualidade, criaEnquadre } from './celular.js';
 import { makeResina, filmeTorno, uniformesSujeira, vidroSujo, estagio, estagioCurto, FIM_DEPOSITO, MAX_TRAGADAS, pontosUH } from './resina.js';
 import { notaLimpeza, balanco, novaSujeira, somaTragada, somaRodada, comRodada, makeSal, textoNota, textoBalanco } from './limpeza.js';
 
@@ -115,8 +116,8 @@ const startView = 'iso';
 
 /* ---------------- renderer, cena, câmera ---------------- */
 const stage = document.getElementById('stage');
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+const quali = criaQualidade(renderer);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 stage.appendChild(renderer.domElement);
@@ -127,11 +128,16 @@ stage.appendChild(labels.domElement);
 
 const scene = new THREE.Scene();
 scene.background = gradientTexture();
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+function criaAmbiente() {
+ const pmrem = new THREE.PMREMGenerator(renderer);
+ scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+ pmrem.dispose();
+}
+criaAmbiente();
 scene.environmentIntensity = 1.1;
 
 const camera = new THREE.PerspectiveCamera(32, 1, 0.2, 9000);
+quali.liga(camera);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.07;
@@ -183,6 +189,17 @@ function followFloor() {
  grid.material.uniforms.uFade.value = Math.max(160, camera.position.distanceTo(controls.target) * 3);
 }
 const blobMap = blobTexture();
+
+/* ---------------- desenhar só quando algo muda (bateria e calor no celular) ---------------- */
+// qualquer toque, clique ou ajuste acorda o desenho; animação que roda sozinha entra em `vivos`
+let acordadoAte = 0;
+const acorda = (ms = 1200) => { acordadoAte = Math.max(acordadoAte, performance.now() + ms); };
+const vivos = []; // () => true enquanto a cena se mexe em repouso (água suja com cinza boiando etc.)
+['pointerdown', 'pointermove', 'pointerup', 'wheel', 'input', 'change', 'click', 'keydown', 'focusin', 'hashchange'].forEach(ev =>
+ addEventListener(ev, e => { if (ev !== 'pointermove' || e.buttons) acorda(); }, { capture: true, passive: true }));
+controls.addEventListener('change', () => acorda(300)); // inclui o amortecimento depois de soltar
+// o celular pode derrubar o contexto WebGL em segundo plano: o three refaz quase tudo, menos o ambiente
+renderer.domElement.addEventListener('webglcontextrestored', () => { criaAmbiente(); acorda(); });
 
 /* ---------------- materiais ---------------- */
 // corpo: FrontSide. Peças internas: DoubleSide, para aparecerem através do corpo.
@@ -742,12 +759,17 @@ let bongs = [], focus = { cx: 0, cy: 16, H: 32, W: 20 };
 function rebuild() {
  stageGroup.traverse(o => { if (o.isCSS2DObject) o.element.remove(); });
  if (limpeza) fimLimpeza();
- bongs.forEach(b => { b.parts.resina.dispose(); b.parts.sal.dispose(); });
  stageGroup.clear();
  cacos.limpar(); Q.corpo = null; Q.P = null; Q.an = null; Q.segura = null; Q.estado = 'parado';
  const ids = mode === 'compare' ? IDS.filter(id => selected.has(id)) : [currentId];
  const list = mode === 'compare' ? ids.map(id => structuredClone(BONGS[id])) : [spec];
- bongs = list.map((s, i) => Object.assign(makeBong(s), { id: ids[i] }));
+ // no Comparar, incluir ou tirar um modelo reaproveita os outros
+ const prontos = new Map(mode === 'compare' ? bongs.filter(b => b.comparado && selected.has(b.id)).map(b => [b.id, b]) : []);
+ bongs.filter(b => prontos.get(b.id) !== b).forEach(b => {
+  b.parts.resina.dispose(); b.parts.sal.dispose();
+  b.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); // sem isso cada troca deixa a malha na GPU
+ });
+ bongs = list.map((s, i) => prontos.get(ids[i]) || Object.assign(makeBong(s), { id: ids[i], comparado: mode === 'compare' }));
  const gap = 6;
  let x = 0;
  bongs.forEach(b => {
@@ -777,6 +799,7 @@ function rebuild() {
  renderInfo();
  renderSujeira();
  agendaAnalise();
+ acorda();
 }
 
 /* ---------------- painéis ---------------- */
@@ -810,7 +833,8 @@ function renderModels() {
   const pr = precoDe(id);
   return `<button data-id="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}"><b>${b.curto}</b><span>${fmt(b.alturaCm)} cm · ${fmt(b.paredeMm)} mm${pr ? ' · R$ ' + Math.round(pr.preco) : ''}</span></button>`;
  }).join('') || '<p class="vazio">Nenhum modelo desta categoria passa nos filtros.</p>';
- nav.scrollLeft = 0;
+ const sel = !cmp && nav.querySelector('.on'); // o modelo aberto fica à vista na lista
+ nav.scrollLeft = sel ? sel.offsetLeft - nav.offsetLeft - (nav.clientWidth - sel.offsetWidth) / 2 : 0;
  T('cats').querySelectorAll('button[data-cat]').forEach(b => b.addEventListener('click', () => { openCat = b.dataset.cat; renderModels(); }));
  nav.querySelectorAll('button[data-id]').forEach(b => b.addEventListener('click', () => {
   const id = b.dataset.id;
@@ -821,7 +845,7 @@ function renderModels() {
  }));
  T('cmp').addEventListener('click', () => { location.hash = cmp ? currentId : 'comparar'; });
  T('qbtn').addEventListener('click', () => { location.hash = mode === 'queda' ? currentId : 'queda/' + currentId; });
- T('fbtn').addEventListener('click', () => { T('filtros').hidden = !T('filtros').hidden; if (!T('filtros').hidden) desenhaFiltros(); renderModels(); });
+ T('fbtn').addEventListener('click', () => { T('filtros').hidden = !T('filtros').hidden; if (!T('filtros').hidden) { desenhaFiltros(); if (telaPequena.matches) abrePainel(false); } renderModels(); });
 }
 
 /* ---------------- ficha, tabela comparativa e filtros (src/ficha-ui.js) ---------------- */
@@ -836,7 +860,7 @@ const desenhaFiltros = montaFiltros(T('filtros'), BONGS, {
  }
 });
 const quedaCache = {}; // id|piso → { P, an } dos modelos do catálogo (no Comparar)
-let tabelaAberta = innerWidth > 820, fichaTimer = 0;
+let tabelaAberta = !telaPequena.matches, fichaTimer = 0;
 function renderFicha() {
  const pisoNome = PISOS[Q.piso].nome.toLowerCase();
  if (mode === 'single' && bongs[0]) {
@@ -850,7 +874,6 @@ function renderFicha() {
  if (!cmp || !tabelaAberta) return;
  const lista = bongs.map(b => { const c = quedaCache[b.id + '|' + Q.piso]; return dados(b.id, b.spec, b.fx, c && c.P, c && c.an, BONGS[b.id]); });
  tb.innerHTML = htmlTabela(lista, PISOS[Q.piso].nome);
- const dock = document.querySelector('.dock'); tb.style.bottom = (innerHeight - dock.getBoundingClientRect().top + 10) + 'px'; // acima do dock, que pode quebrar em duas linhas
  T('tb-fechar').addEventListener('click', () => { tabelaAberta = false; renderFicha(); });
  // peso e quebra custam alguns ms por bong: um por vez, sem travar a animação
  clearTimeout(fichaTimer);
@@ -966,7 +989,13 @@ function applyToggles() {
 ['t-water', 't-ice', 't-dims', 't-ref', 't-mao', 't-spin'].forEach(id => T(id).addEventListener('change', applyToggles));
 T('t-water').addEventListener('change', () => { Q.P = null; agendaAnalise(true); }); // a água muda o peso
 T('reset-dims').addEventListener('click', () => { spec = structuredClone(BONGS[currentId]); renderSliders(); rebuild(); });
-T('menu').addEventListener('click', () => T('panel').classList.toggle('open'));
+function abrePainel(v) {
+ T('panel').classList.toggle('open', v);
+ T('menu').textContent = v ? 'Fechar' : 'Opções'; T('menu').setAttribute('aria-expanded', String(v));
+ document.body.classList.toggle('painel', v);
+ if (v && telaPequena.matches && !T('filtros').hidden) { T('filtros').hidden = true; renderModels(); } // uma folha por vez
+}
+T('menu').addEventListener('click', () => abrePainel(!T('panel').classList.contains('open')));
 
 function route(instant) {
  const { rota: h, params } = lerHash(), L = interpretar(params);
@@ -980,10 +1009,17 @@ addEventListener('hashchange', () => route());
 
 let anim = null;
 function view(name, instant) {
- const { cx, cy, H, W } = focus;
+ const { cx, H, W } = focus;
  const aspect = Math.max(0.5, camera.aspect);
  const cmp = mode === 'compare';
- const d = (cmp ? Math.max(H * 3.3 + 12, W * 2.9 / aspect + 10) : Math.max(H * 2.4 + 12, W * 1.9 / aspect + 10)) * (innerWidth < 820 ? 1.3 : 1);
+ // tela pequena: o bong enche a área livre entre o cabeçalho e os botões (src/celular.js)
+ const L = telaPequena.matches && enquadre.base;
+ const cy = L && cmp ? H * 0.48 : focus.cy;
+ const vis = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+ const d = L ? Math.max((H * (cmp ? 1.45 : 1.38) + 3) / (vis * L.h / innerHeight), (W * (cmp ? 1.18 : 1.35) + 6) / (vis * L.w / innerHeight))
+  : cmp ? Math.max(H * 3.3 + 12, W * 2.9 / aspect + 10) : Math.max(H * 2.4 + 12, W * 1.9 / aspect + 10);
+ if (L) enquadre.alturaPx = (H * (cmp ? 1.45 : 1.38) + 3) / (vis * d) * innerHeight; // o que precisa caber quando uma folha abre
+ enquadre.mede();
  const P = {
   iso: cmp ? [d * 0.3, cy + d * 0.2, d * 0.95, cy] : [d * 0.62, cy + d * 0.28, d * 0.72, cy],
   front: [0, cy, d, cy],
@@ -997,6 +1033,7 @@ function view(name, instant) {
   to = { p: m.clone().add(V3(H * 0.3 + 4, H * 0.12 + 2.5, H * 0.5 + 6)), t: V3(m.x * 0.6, m.y - 0.5, 0) };
  } else to = { p: V3(cx + P[0], P[1], P[2]), t: V3(cx, P[3], 0) };
  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+ acorda();
  anim = { from, to, t0: performance.now(), dur: instant || reduce ? 1 : 900 };
  document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === name));
 }
@@ -1224,6 +1261,9 @@ const cm = h => h >= 150 ? 'mais de 1,5 m' : `${Math.round(h)} cm`;
 const pct = p => p < 0.01 ? 'menos de 1%' : p > 0.99 ? 'mais de 99%' : `${Math.round(p * 100)}%`;
 const kg = g => g >= 1000 ? `${fmt(g / 1000)} kg` : `${Math.round(g)} g`;
 
+vivos.push(() => mode !== 'queda' && T('t-water').checked && bongs.some(b => nDe(b.id) > 0)); // cinza boiando na água suja
+vivos.push(() => !!(anim || puff || deposito || limpeza || legendaAte || controls.autoRotate));
+vivos.push(() => mode === 'queda' && Q.estado !== 'parado');
 function agendaAnalise(novoCorpo) {
  clearTimeout(Q.timer);
  if (mode === 'compare' || !bongs[0]) { Q.an = null; renderQueda(); return; }
@@ -1233,6 +1273,7 @@ function agendaAnalise(novoCorpo) {
   if (trocou) Q.P = propriedades(b, T('t-water').checked && b.spec.agua.nivelCm > 0);
   Q.an = analisar(Q.P, Q.piso);
   if (mode === 'queda' && (trocou || novoCorpo || !Q.corpo)) preparaCorpo();
+  acorda();
   renderQueda();
  }, 120);
 }
@@ -1393,7 +1434,7 @@ function atualizaRegua() {
  if (vis) {
   limLinha.geometry.setFromPoints([V3(low.x - 6, lim, low.z), V3(low.x + 6, lim, low.z)]);
   lblLimite.position.set(low.x - 6.5, lim, low.z); // o texto fica à esquerda do traço (CSS)
-  lblLimite.element.firstChild.textContent = `50% de chance de quebrar · ${Math.round(lim)} cm`;
+  lblLimite.element.firstChild.textContent = `${telaPequena.matches ? 'limite 50%' : '50% de chance de quebrar'} · ${Math.round(lim)} cm`;
  }
 }
 function atualizaSombra() {
@@ -1478,7 +1519,7 @@ T('ar').addEventListener('click', async () => {
    if (puff) stopPuff(true);
    await abrirWebXR(fazModelo(), {
     aoComecar: () => renderer.setAnimationLoop(null),
-    aoTerminar: () => { last = performance.now(); renderer.setAnimationLoop(frame); }
+    aoTerminar: () => { acorda(); last = performance.now(); renderer.setAnimationLoop(frame); }
    });
   } else if (matchMedia('(pointer: coarse)').matches) {
    mostraLegenda('Este navegador não abre AR · no Android use o Chrome, no iPhone o Safari');
@@ -1506,16 +1547,23 @@ function blobTexture() {
 }
 
 /* ---------------- loop ---------------- */
+const enquadre = criaEnquadre(camera, () => acorda(500));
 function resize() {
  const w = stage.clientWidth, h = stage.clientHeight;
  renderer.setSize(w, h, false); labels.setSize(w, h);
  smokeMaterial.uniforms.uH.value = pontosUH.value = renderer.getDrawingBufferSize(new THREE.Vector2()).y;
  camera.aspect = w / h; camera.updateProjectionMatrix();
+ enquadre.mede(); acorda();
 }
+quali.aoMudar = resize;
 const ro = new ResizeObserver(resize); ro.observe(stage);
 const ease = t => 1 - Math.pow(1 - t, 3);
 let last = performance.now();
 function frame(now) {
+ const ativo = now < acordadoAte;
+ if (!ativo && !vivos.some(f => f())) { last = now; quali.pausa(); return; }
+ if (!ativo && telaPequena.matches && !puff && !anim && now - last < 30) return; // em repouso, 30 quadros por segundo bastam
+ quali.mede(now);
  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000)); last = now;
  stepPuff(dt);
  atualizaResina(dt, now);
@@ -1527,13 +1575,32 @@ function frame(now) {
   if (k >= 1) anim = null;
  }
  controls.update();
+ enquadre.passo(dt);
  followFloor();
  renderer.render(scene, camera);
  labels.render(scene, camera);
+ if (mode === 'compare') separaEtiquetas();
+}
+// no Comparar, o nome que cairia em cima do vizinho desce uma linha; sem lugar nas duas, some até aproximar
+function separaEtiquetas() {
+ const p = new THREE.Vector3(), W = stage.clientWidth;
+ [0, 1].forEach(i => {
+  const linhas = i ? [-Infinity] : [-Infinity, -Infinity]; // borda direita já ocupada em cada linha (nomes têm duas)
+  bongs.map(b => b.parts.tags.children[i]).filter(Boolean).map(l => {
+   p.setFromMatrixPosition(l.matrixWorld).project(camera);
+   if (!l.userData.larg) l.userData.larg = l.element.offsetWidth;
+   return { l, x: (p.x + 1) * W / 2, w: l.userData.larg };
+  }).sort((a, b) => a.x - b.x).forEach(({ l, x, w }) => {
+   const k = linhas.findIndex(fim => x - w / 2 > fim + 2);
+   l.element.style.opacity = k < 0 ? '0' : '';
+   if (k >= 0) { linhas[k] = x + w / 2; l.element.style.marginTop = k ? '22px' : ''; }
+  });
+ });
 }
 
 resize();
 route(true);
+enquadre.salta();
 if (startView !== 'iso') view(startView, true);
 renderer.setAnimationLoop(frame);
 const ld = T('load'); ld.style.opacity = 0; setTimeout(() => ld.remove(), 700);

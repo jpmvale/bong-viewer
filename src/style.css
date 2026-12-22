@@ -53,6 +53,8 @@ details[open] summary::after{content:" −"}
 button{font:500 13px Inter,sans-serif;color:var(--ink);background:#1b232a;border:1px solid var(--line);border-radius:10px;padding:0 12px;min-height:40px;cursor:pointer}
 button:hover{border-color:rgba(127,227,255,.5)}
 button.on{background:var(--acc);color:#06232c;border-color:var(--acc)}
+.vistas{display:contents}
+button,.tg,.sl input,summary,a{touch-action:manipulation}
 .dock{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px;backdrop-filter:blur(14px);max-width:calc(100% - 24px)}
 .hint{color:var(--mute);font-size:12px;margin:10px 0 0}
 #load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;transition:opacity .6s}
@@ -71,23 +73,6 @@ button.on{background:var(--acc);color:#06232c;border-color:var(--acc)}
 .puffcap{position:fixed;left:50%;bottom:84px;transform:translate(-50%,8px);opacity:0;transition:opacity .35s,transform .35s;font:600 14px Sora,sans-serif;letter-spacing:-.01em;color:var(--ink);background:var(--panel);border:1px solid rgba(127,227,255,.35);border-radius:999px;padding:8px 16px;backdrop-filter:blur(12px);white-space:nowrap;pointer-events:none;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}
 .puffcap.on{opacity:1;transform:translate(-50%,0)}
 [hidden]{display:none!important}
-@media(max-width:820px){
- header{padding:12px 12px;right:0}
- .models,.cats{width:auto}
- .models{margin-bottom:10px}
- .cats button{padding:0 11px}
- .specs{display:none}
- aside{top:auto;bottom:124px;left:12px;right:12px;width:auto;max-height:45%;display:none}
- aside.open{display:block}
- #menu{display:inline-block}
- .dock{gap:4px;padding:5px}
- .dock button{padding:0 10px}
- .hint{display:none}
- .dock{left:12px;right:12px;transform:none;max-width:none}
- .dock button{padding:0 9px;font-size:12.5px}
- .dock .puff{flex:1 1 100%}
- .puffcap{bottom:auto;top:172px;font-size:13px}
-}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 /* resistência a quedas e playground */
 .pisos{display:flex;gap:4px;margin:0 0 10px}
@@ -166,7 +151,7 @@ button.on{background:var(--acc);color:#06232c;border-color:var(--acc)}
 .ft-chips{display:flex;flex-wrap:wrap;gap:5px}
 .ft-chips button{min-height:32px;padding:0 10px;font-size:12.5px;border-radius:999px}
 .ft-n{font-size:12.5px;color:var(--mute);margin:12px 0 0}
-.tabela{position:fixed;left:24px;right:324px;bottom:84px;max-height:42%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px 16px;backdrop-filter:blur(14px);z-index:2}
+.tabela{position:fixed;left:24px;right:324px;bottom:calc(var(--dock,74px) + 10px);max-height:42%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:10px 16px;backdrop-filter:blur(14px);z-index:2}
 .tb-scroll{overflow-x:auto;margin-top:8px}
 .tabela table{border-collapse:collapse;font-size:13px;min-width:100%}
 .tabela th,.tabela td{padding:4px 10px;text-align:right;white-space:nowrap;border-top:1px solid var(--line)}
@@ -180,7 +165,48 @@ button.on{background:var(--acc);color:#06232c;border-color:var(--acc)}
 .tb-links{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:8px;font-size:12px}
 .tb-links a{color:var(--acc)}
 .tab-btn{font-weight:600}
-@media(max-width:820px){
- .filtros{left:12px;right:12px;width:auto;top:150px;max-height:calc(100% - 290px)}
- .tabela{left:12px;right:12px;bottom:124px;max-height:42%}
+
+/* ---------- telas pequenas: celular em pé e deitado (src/celular.js mede --dock e --topo) ---------- */
+@media(max-width:820px),(max-height:500px){
+ header{padding:calc(10px + env(safe-area-inset-top)) 12px 0;right:0;pointer-events:none}
+ .cats,.models,.vistas{padding-right:28px;overscroll-behavior-x:contain;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 36px),transparent)}
+ .cats,.models{width:auto;margin-right:-12px}
+ .cats button{padding:0 11px}
+ .cats .cmp{margin-left:0}
+ .cats .cmp span{display:none}
+ .models{margin-bottom:10px}
+ h1{font-size:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .sub{font-size:13px;margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ .specs,.hint{display:none}
+ .painel h1,.painel .sub{display:none}
+ /* desfoque sobre o canvas 3D custa caro na GPU do celular: fundo quase opaco no lugar */
+ aside,.dock,.filtros,.tabela,.puffcap,.chip{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(18,23,28,.95)}
+ .dock{left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));bottom:calc(8px + env(safe-area-inset-bottom));transform:none;max-width:none;gap:5px;padding:5px;user-select:none;-webkit-user-select:none}
+ .dock button{padding:0 12px;min-height:44px;flex:none}
+ .dock .puff,.dock #rec{flex:1 1 auto}
+ #menu{display:inline-block;order:1}
+ .vistas{display:flex;gap:5px;order:2;flex:0 0 100%;overflow-x:auto;scrollbar-width:none}
+ .vistas::-webkit-scrollbar{display:none}
+ .vistas .tab-btn,.vistas .ar{order:-1}
+ aside,.filtros,.tabela{top:auto;left:8px;right:8px;width:auto;bottom:calc(var(--dock,112px) + 6px);max-height:min(46%,calc(100% - var(--dock,112px) - var(--topo,120px) - 20px));overscroll-behavior:contain}
+ aside{display:none}
+ aside.open{display:block}
+ .tg{min-height:44px}
+ .sl input{height:32px}
+ .pisos button,.ft-chips button,.ft-head button,.tb-head button{min-height:40px}
+ .fi-ml{padding:12px 14px}
+ details summary{padding:10px 0;margin-top:6px}
+ .lbl{font-size:11px;padding:1px 6px}
+ .puffcap{top:auto;bottom:calc(var(--dock,112px) + 10px);font-size:13px;white-space:normal;text-align:center;width:max-content;border-radius:16px}
+}
+/* deitado: listas numa linha só, opções numa coluna à direita */
+@media(max-height:500px){
+ header{display:flex;gap:8px;padding:calc(8px + env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left))}
+ header h1,header .sub{display:none}
+ .cats,.models{flex:1 1 50%;margin:0}
+ .dock{flex-wrap:nowrap}
+ .dock .puff,.dock #rec{flex:none}
+ .vistas{flex:1 1 0;order:0}
+ aside,.filtros{left:auto;right:max(8px,env(safe-area-inset-right));width:300px;max-height:calc(100% - var(--dock,62px) - var(--topo,56px) - 14px)}
+ .tabela{max-height:60%}
 }
