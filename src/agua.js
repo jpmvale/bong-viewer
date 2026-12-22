@@ -184,7 +184,7 @@ export function aguaViva(mat, ondas) {
    .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = aAgua.y > 0.5 ? normalAgua(position.xz, aAgua.w) : vec3(normal);')
    .replace('#include <begin_vertex>', `vec3 transformed = position;
     { float dy = altura(position.xz, aAgua.w) * aAgua.x; float r0 = max(length(position.xz), 1e-4);
-      transformed.y += dy; transformed.xz *= 1.0 + dy * aAgua.z / r0; }
+      transformed.y += dy; float k = 1.0 + dy * aAgua.z / r0; transformed.x *= k; if (achataDe(aAgua.w) > 0.999) transformed.z *= k; }
     vAgua = aAgua; vPA = transformed; vCam = (inverse(modelMatrix) * vec4(cameraPosition, 1.0)).xyz;
     vTopo = vec2((aAgua.w < 0.5 ? uTopoY.x : aAgua.w < 1.5 ? uTopoY.y : aAgua.w < 2.5 ? uTopoY.z : uTopoY.w) + nivelDe(aAgua.w), raioDe(aAgua.w));`);
   sh.fragmentShader = 'varying vec4 vAgua; varying vec3 vPA, vCam; varying vec2 vTopo; uniform vec4 uAchata; float achataDe(float c) { return c < 0.5 ? uAchata.x : c < 1.5 ? uAchata.y : c < 2.5 ? uAchata.z : uAchata.w; } uniform float uTempo, uEscA; uniform vec4 uMexe;\n'

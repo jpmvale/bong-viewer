@@ -42,7 +42,7 @@ A ficha mostra a parte de cada etapa ("Como chegamos no resfriamento").
 
 - Não há medição de referência: os números ordenam bem os modelos (micro de ponta aberta ≈ 20%,
   beaker sem perc ≈ 80%, matrix e duplo perc 95–99%+), mas o valor absoluto é estimativa.
-- Não modela gelo, água aquecendo com várias tragadas, nem o vidro esquentando.
+- O gelo é uma conta à parte (`gelo-e-puxada.md`). Não modela água aquecendo com várias tragadas, nem o vidro esquentando.
 - Bolhas que coalescem ou se quebram na superfície são ignoradas.
 - Para recalibrar: `AR.Q` (tragada mais forte = bolhas maiores = menos resfriamento), `AR.kCirc`
   e `AR.hCam`.
