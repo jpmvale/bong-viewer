@@ -50,7 +50,7 @@ export function modeloAR(origem, marcas = []) {
  copia.position.set(0, 0, 0); copia.rotation.set(0, 0, 0); copia.scale.set(1, 1, 1);
  const fora = [], cache = new Map();
  copia.traverse(o => {
-  if (!o.visible || o.isCSS2DObject || o.isLine || o.isPoints || o.isSprite) { fora.push(o); return; }
+  if (!o.visible || o.userData.semAR || o.isCSS2DObject || o.isLine || o.isPoints || o.isSprite) { fora.push(o); return; }
   if (o.isMesh) {
    const m = o.material;
    if (!m || Array.isArray(m) || !m.isMeshStandardMaterial) { fora.push(o); return; } // fumaça, resina, sombra

@@ -14,7 +14,7 @@ const dataCurta = iso => new Date(iso).toLocaleDateString('pt-BR', { day: '2-dig
 export function dados(id, spec, fx, P, an, catalogo) {
  const vol = volumeFumaca(spec, fx), r = resfriamento(spec, fx, vol), pr = precoDe(id);
  return {
-  id, spec, url: catalogo.anuncio, preco: pr ? pr.preco : null, disponivel: pr ? pr.disponivel !== false : true,
+  id, spec, fx, url: catalogo.anuncio, preco: pr ? pr.preco : null, disponivel: pr ? pr.disponivel !== false : true,
   ml: vol.ml, resf: r.frac, estagios: r.estagios,
   peso: P ? P.massaVidro : null, quebra: an ? an.minimo : null
  };
@@ -35,7 +35,7 @@ export function htmlFicha(d, nomePiso) {
   + `<i class="fi-bar"><i style="width:${Math.round(d.resf * 100)}%" class="${resfClasse(d.resf)}"></i></i></div>`);
  linhas.push(row('Peso do vidro', d.peso == null ? '…' : kg(d.peso)));
  linhas.push(row('Altura de quebra', d.quebra == null ? '…' : cm(d.quebra), `50% de chance · ${nomePiso}`));
- linhasExtras.forEach(x => { const v = x.valor(d.id, d.spec); if (v != null) linhas.push(row(x.nome, v, x.sub)); });
+ linhasExtras.forEach(x => { const v = x.valor(d.id, d.spec, d); if (v != null) linhas.push(row(x.nome, v, x.sub) + (x.detalhe ? x.detalhe(d.id, d.spec, d) : '')); });
  const etapas = d.estagios.filter(e => e.tira > 0.005).map(e =>
   `<li><span>${e.nome}${e.dCm ? `<small>bolhas de ~${fmt(e.dCm)} cm, ${fmt(e.profCm)} cm de água</small>` : e.Lcm ? `<small>${fmt(e.Lcm)} cm de vidro</small>` : ''}</span><b>${pct(e.tira)}</b></li>`).join('');
  return linhas.join('') + `<details class="fi-como"><summary>Como chegamos no resfriamento</summary><ul>${etapas}</ul>`
@@ -54,7 +54,7 @@ const COLUNAS = [
  { nome: 'Percolador', txt: d => nomePercs(d.spec) }
 ];
 export function htmlTabela(lista, nomePiso) {
- const cols = [...COLUNAS, ...linhasExtras.map(x => ({ nome: x.nome, v: d => x.num ? x.num(d.id, d.spec) : null, txt: d => x.valor(d.id, d.spec) ?? '—', melhor: x.melhor }))];
+ const cols = [...COLUNAS, ...linhasExtras.map(x => ({ nome: x.nome, v: d => x.num ? x.num(d.id, d.spec, d) : null, txt: d => x.valor(d.id, d.spec, { ...d, tabela: true }) ?? '—', melhor: x.melhor }))];
  const linhas = cols.map(c => {
   let alvo = null;
   if (c.melhor && lista.length > 1) {

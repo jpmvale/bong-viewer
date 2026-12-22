@@ -147,6 +147,8 @@ button.on{background:var(--acc);color:#06232c;border-color:var(--acc)}
 .fi-bar{grid-column:1/-1;display:block;height:5px;border-radius:9px;background:#26313a;margin-top:6px;overflow:hidden}
 .fi-bar i{display:block;height:100%;border-radius:9px}
 .bom{color:#7fe3ff}.medio{color:#ffc56b}.fraco{color:#ff8a73}
+#sec-gelo,#sec-resina{margin-top:16px}
+.fi-bar .gelo{background:#cfeeff}
 .fi-bar .bom{background:#7fe3ff}.fi-bar .medio{background:#ffc56b}.fi-bar .fraco{background:#ff8a73}
 .fi-como summary{margin-top:8px}
 .fi-como ul{list-style:none;margin:8px 0 0;padding:0}

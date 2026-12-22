@@ -31,6 +31,7 @@
       espalhada pela resina em suspensão (amarela, depois marrom) e turbidez no fim; cinza e carvão em suspensão e uma película com espuma na superfície.
    ============================================================ */
 import * as THREE from 'three';
+import { GLSL_ALTURA } from './agua.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const clamp = THREE.MathUtils.clamp;
@@ -240,6 +241,16 @@ const VERT = /* glsl */`
  void main() {
   vP = position; vN = normal;
   vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+  gl_Position = projectionMatrix * viewMatrix * w;
+ }`;
+
+/* a película da superfície acompanha as ondas (agua.js) */
+const VERT_SUPERFICIE = /* glsl */`
+ attribute vec4 aAgua; varying vec3 vP; varying vec3 vN; varying vec3 vW;
+ ${GLSL_ALTURA}
+ void main() {
+  vP = position; vN = normal;
+  vec4 w = modelMatrix * vec4(position + vec3(0.0, altura(position.xz, aAgua.w), 0.0), 1.0); vW = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
  }`;
 
@@ -504,7 +515,7 @@ export function vidroSujo(base, U) {
 }
 
 /* ---------- sujeira de um bong ---------- */
-export function makeResina({ s, fx, core, group, extras, box, aguaMat, fendaMat, U }) {
+export function makeResina({ s, fx, core, group, extras, box, aguaMat, fendaMat, ondas, U }) {
  const esc = Math.sqrt(clamp(s.alturaCm / 30, 0.45, 1));
  U.uPiso.value = fx.camara.y0; U.uEsc.value = esc;
  const [gDentro, gFora] = geometriaFilme(core, group), gCorpo = extras.length ? mergeGeometries(extras) : new THREE.BufferGeometry();
@@ -538,9 +549,9 @@ export function makeResina({ s, fx, core, group, extras, box, aguaMat, fendaMat,
  aguas.forEach(a => {
   const r = a.r(a.y1) - 0.03;
   if (r <= 0.1) return;
-  const m = new THREE.ShaderMaterial({ uniforms: { ...Usup, uR: { value: r } }, vertexShader: VERT, fragmentShader: FRAG_SUPERFICIE, side: THREE.DoubleSide, ...MISTURA });
-  const d = new THREE.Mesh(new THREE.CircleGeometry(r, 64), m);
-  d.rotation.x = -Math.PI / 2; d.position.y = a.y1 + 0.006; d.renderOrder = 3.5; d.visible = false;
+  const m = new THREE.ShaderMaterial({ uniforms: { ...Usup, ...ondas.U, uR: { value: r } }, vertexShader: VERT_SUPERFICIE, fragmentShader: FRAG_SUPERFICIE, side: THREE.DoubleSide, ...MISTURA });
+  const d = new THREE.Mesh(ondas.tampo(fx.aguas.indexOf(a), 0.03), m);
+  d.position.y = 0.006; d.renderOrder = 3.5; d.visible = false;
   agua.push(d);
  });
  const NP = aguas.length ? 170 : 0, pos = new Float32Array(NP * 3), sorte = new Float32Array(NP * 4), faixa = new Float32Array(NP * 2);

@@ -62,6 +62,14 @@ function bolha(q, dMaxCm) {
  const d = Math.min(Math.cbrt(6 * V / Math.PI), Math.max(0.003, dMaxCm / 100 * 0.8));
  return { d, tForm: (Math.PI / 6) * d ** 3 / q };
 }
+/* diâmetro (cm) da bolha que sai de cada um dos n orifícios, para a água da tragada (agua.js) */
+export const diamBolha = (n, larguraCm) => bolha(AR.Q / Math.max(1, n), larguraCm).d * 100;
+/* quantos furos cada percolador tem, e se o braço lateral entra direto no primeiro */
+export const furosPerc = (tipo, p) => tipo === 'tree' ? p.n : tipo === 'honeycomb' ? Math.max(8, Math.round(Math.PI * (p.r / 0.7) ** 2 / 0.2)) : tipo === 'ovni' ? 18 : 28;
+export function alimentaPerc(s) {
+ const p = (s.percs || []).find(q => q.tipo !== 'cupula');
+ return !!(s.junta.tipo === 'lateral' && p && ((p.tipo === 'matrix' && !p.hasteCm) || (p.tipo === 'tree' && p.divisor === false)));
+}
 /* fração do excesso de temperatura que SOBRA depois de atravessar a água */
 function estagioAgua(orificios, profCm, dMaxCm) {
  if (profCm <= 0.05) return null;
@@ -85,23 +93,19 @@ export function estagios(s, fx) {
  est.push({ tipo: 'tubo', nome: fx.ds ? 'Downstem' : fx.arm ? 'Braço lateral' : 'Entrada', resto: Math.exp(-ntuTubo), Lcm: L });
  // 2. água: saída do downstem ou do braço, depois cada percolador
  const pf = (s.percs || []).filter(p => p.tipo !== 'cupula');
- const alimentaPerc = J.tipo === 'lateral' && pf[0] && ((pf[0].tipo === 'matrix' && !pf[0].hasteCm) || (pf[0].tipo === 'tree' && pf[0].divisor === false));
  if (fx.ds) {
   const y = fx.ds.bottom.y + fx.ds.sh, n = J.tipo === 'borracha' ? 1 : 6;
   const e = estagioAgua(n, nivel - y, larg(y));
   if (e) est.push({ tipo: 'agua', nome: n > 1 ? 'Fendas do downstem' : 'Ponta do downstem', ...e });
- } else if (fx.arm && !alimentaPerc) {
+ } else if (fx.arm && !alimentaPerc(s)) {
   const fim = J.ramal ? J.ramal[J.ramal.length - 1] : J.caminho[0], n = J.fendas ? 9 : 1;
   const e = estagioAgua(n, nivel - fim[1], larg(fim[1]));
   if (e) est.push({ tipo: 'agua', nome: J.fendas ? 'Fendas do recycler' : 'Saída do braço', ...e });
  }
  fx.percs.forEach((p, i) => {
   const o = pf[i] || {}, tipo = o.tipo || p.tipo;
-  let n, y;
-  if (tipo === 'tree') { n = p.n; y = p.armBottom + 0.6; }
-  else if (tipo === 'honeycomb') { n = Math.max(8, Math.round(Math.PI * (p.r / 0.7) ** 2 / 0.2)); y = p.y; }
-  else if (tipo === 'ovni') { n = 18; y = p.y + p.h * 0.5; }
-  else { n = 28; y = p.y + p.h * 0.46; }
+  const n = furosPerc(tipo, p);
+  const y = tipo === 'tree' ? p.armBottom + 0.6 : tipo === 'honeycomb' ? p.y : p.y + p.h * (tipo === 'ovni' ? 0.5 : 0.46);
   const e = estagioAgua(n, p.top - y, larg(y));
   if (e) est.push({ tipo: 'agua', nome: 'Percolador ' + tipo, ...e });
  });
@@ -133,5 +137,6 @@ export function tipoPerc(s) {
 }
 
 /* outras simulações podem somar linhas à ficha (ex.: nota de limpeza):
-   linhasExtras.push({ chave, nome, valor: (id, spec) => texto | null, melhor: 'maior' | 'menor', num: (id, spec) => número }) */
+   linhasExtras.push({ chave, nome, valor: (id, spec, dados) => texto | null, melhor: 'maior' | 'menor', num: (id, spec, dados) => número,
+     detalhe: (id, spec, dados) => html abaixo da linha }). dados traz fx (geometria) e tabela: true na tabela do Comparar */
 export const linhasExtras = [];

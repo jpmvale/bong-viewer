@@ -13,6 +13,9 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { CSS2DRenderer, CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import { makeSmoke, smokeMaterial } from './fumaca.js';
 import { propriedades, analisar, limiteNaPose, energiaLimite, chanceQuebra, razaoPara, CorpoRigido, Estilhacos, PISOS, texturaPiso, mascaraRedonda } from './queda.js';
+import { makeOndas, aguaViva, makeAgua } from './agua.js';
+import { makeCubos, efeitoGelo, duracaoGelo, restaGelo, grausTxt, nTragadas } from './gelo.js';
+import './puxada.js';
 import { makeMao, MAO } from './escala.js';
 import { lerHash, montarLink, interpretar, entregarLink, EXIBIR } from './compartilhar.js';
 import { dados, htmlFicha, htmlTabela, FILTRO, passa, nFiltros, montaFiltros } from './ficha-ui.js';
@@ -365,12 +368,6 @@ function footGeo(pe, rc) {
  return new THREE.LatheGeometry([V(0, 0), V(R - f, 0), ...arc(R - f, f, f, -Math.PI / 2, 0, 5), V(R, h1),
   ...bezier(V(R, h1), V(R - (R - rT) * 0.5, h1 + 0.1), V(rT + 0.3, e - 0.2), V(rT, e - 0.01), 10), V(0, e - 0.01)], 96);
 }
-function waterGeo(y0, y1, rFn) {
- const p = [V(0, y0)];
- for (let k = 0; k <= 24; k++) { const y = y0 + (y1 - y0) * k / 24; p.push(V(Math.max(0.05, rFn(y)), y)); }
- p.push(V(0, y1));
- return new THREE.LatheGeometry(p, 96);
-}
 /* polilinha com cantos arredondados, para tubos dobrados */
 function bentPath(points, rc) {
  const cp = new THREE.CurvePath();
@@ -410,8 +407,8 @@ function makeBong(s) {
  // limpeza (limpeza.js): E = facilidade de a resina sair numa rodada de álcool e sal; nome = onde fica presa
  const cadeia = (pts, o = {}) => fx.cadeias.push({ pts, ...o });
  fx.divisores = [...(s.divisores || []), ...(s.percs || []).filter(p => p.tipo === 'tree' && p.divisor !== false).map(p => p.yCm)];
- const aguaMat = water.clone(), fenda = slitMat.clone(); // por bong: cada um suja no seu ritmo
- const agua = (y0, y1, rFn) => { fx.aguas.push({ y0, y1, r: rFn }); return new THREE.Mesh(waterGeo(y0, y1, rFn), aguaMat); };
+ const ondas = makeOndas(), aguaMat = aguaViva(water.clone(), ondas), fenda = slitMat.clone(); // por bong: cada um suja no seu ritmo
+ const agua = (y0, y1, rFn, zMeia) => { fx.aguas.push({ y0, y1, r: rFn }); return new THREE.Mesh(ondas.geometria(y0, y1, rFn, zMeia), aguaMat); };
 
  // corpo (com pescoço colorido, se houver)
  const heart = s.base.formato === 'coracao';
@@ -463,8 +460,7 @@ function makeBong(s) {
  }
 
  // água da base
- const kAgua = heart ? 0.42 : 1;
- if (s.agua.nivelCm > floorY + w) parts.water.add(agua(floorY + w + 0.03, s.agua.nivelCm, y => (radiusAt(outer, y) - w * 1.15 - 0.04) * kAgua));
+ if (s.agua.nivelCm > floorY + w) parts.water.add(agua(floorY + w + 0.03, s.agua.nivelCm, y => radiusAt(outer, y) - w * 1.15 - 0.04, heart ? fx.camara.zMeia - 0.04 : 0)); // no coração a água preenche a placa
  if (col('fundo')) add(disc(rIn(floorY + w + 0.2) - 0.05, floorY + w * 0.5, 0.25), tint(s.cor, true));
 
  // divisores (pisos de vidro dentro da câmara)
@@ -486,11 +482,10 @@ function makeBong(s) {
   const ac = THREE.MathUtils.degToRad(s.tubo.curvaGraus || 0);
   const topo = ac ? H - (s.tubo.raioCurvaCm || 4) * Math.sin(ac) - (s.tubo.retaFinalCm || 0.8) * Math.cos(ac) - 0.5 : H - s.bocal.alturaCm * 0.6;
   const n = Math.max(1, Math.min(3, Math.floor((topo - gy) / (c * 1.15))));
-  [[0.15, 0, 0.3, 0.2], [-0.2, 1.15, -0.1, 0.9], [0.1, 2.25, 0.15, 1.7]].slice(0, n).forEach(([x, k, z, r]) => {
-   const m = new THREE.Mesh(cube, iceMat);
-   m.position.set(x, gy + 0.2 + c / 2 + k * c, z); m.rotation.set(r, r * 1.3, r * 0.6);
-   parts.cubes.add(m);
-  });
+  const folga = Math.max(0, rt - w - c * 0.62) / 0.7; // em tubo estreito os cubos ficam no centro
+  parts.gelo = makeCubos(cube, iceMat, { c, y: gy, lista: [[0.15, 0, 0.3, 0.2], [-0.2, 1.1, -0.1, 0.9], [0.1, 2.2, 0.15, 1.7]].slice(0, n).map(([x, k, z, r]) => [x * Math.min(1, folga), k, z * Math.min(1, folga), r]) });
+  parts.cubes.add(parts.gelo.obj);
+  fx.cubos = { n, c, y: gy };
  }
 
  // junta, downstem e bowl
@@ -677,6 +672,8 @@ function makeBong(s) {
  }
  parts.smoke = makeSmoke(s, fx);
  group.add(parts.smoke.obj);
+ parts.agua = makeAgua({ s, fx, ondas, fontes: parts.smoke.fontes, aguaMat });
+ parts.water.add(parts.agua.obj);
 
  // sombra suave
  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: blobMap, transparent: true, depthWrite: false }));
@@ -684,7 +681,7 @@ function makeBong(s) {
 
  // cotas (modo um modelo)
  const box = new THREE.Box3().setFromObject(core);
- parts.resina = makeResina({ s, fx, core, group, extras: filmeCorpo, box, aguaMat, fendaMat: fenda, U: sujo });
+ parts.resina = makeResina({ s, fx, core, group, extras: filmeCorpo, box, aguaMat, fendaMat: fenda, ondas, U: sujo });
  parts.resina.agua.forEach(o => parts.water.add(o));
  parts.sal = makeSal(fx, pontosUH); group.add(parts.sal.obj); // limpeza: sal grosso sacudindo
  const xL = Math.min(-Rb, box.min.x) - 1.8;
@@ -742,7 +739,7 @@ let bongs = [], focus = { cx: 0, cy: 16, H: 32, W: 20 };
 function rebuild() {
  stageGroup.traverse(o => { if (o.isCSS2DObject) o.element.remove(); });
  if (limpeza) fimLimpeza();
- bongs.forEach(b => { b.parts.resina.dispose(); b.parts.sal.dispose(); });
+ bongs.forEach(b => { b.parts.resina.dispose(); b.parts.sal.dispose(); b.parts.agua.dispose(); if (b.parts.gelo) b.parts.gelo.dispose(); });
  stageGroup.clear();
  cacos.limpar(); Q.corpo = null; Q.P = null; Q.an = null; Q.segura = null; Q.estado = 'parado';
  const ids = mode === 'compare' ? IDS.filter(id => selected.has(id)) : [currentId];
@@ -873,6 +870,7 @@ function renderInfo() {
  T('sec-queda').hidden = cmp;
  T('sec-ficha').hidden = cmp || qd;
  renderFicha();
+ renderGelo();
  ['t-dims', 't-ref', 't-mao', 't-spin'].forEach(id => { T(id).closest('label').hidden = qd; });
  T('ar').hidden = qd;
  T('go-queda').hidden = qd;
@@ -1011,7 +1009,7 @@ let puff = null;
 const puffBtn = T('puff'), puffCap = T('puff-cap');
 function puffSteps() {
  const percs = bongs.some(b => (b.spec.percs || []).length), lateral = bongs.every(b => b.spec.junta.tipo === 'lateral');
- const ice = bongs.some(b => b.spec.gelo);
+ const ice = bongs.some(b => comGelo(b) && geloEm(b) > 0.004);
  return [
   [0, 'Fogo no bowl · a fumaça entra escura'],
   [1, lateral ? 'Desce pelo braço e borbulha nos percoladores' : percs ? 'Desce, borbulha na água e nos percoladores' : 'Desce pelo downstem e borbulha na água'],
@@ -1033,7 +1031,7 @@ function startPuff() {
 }
 function stopPuff(descarta) {
  bongs.forEach(b => { b.parts.smoke.reset(); b.parts.smoke.obj.visible = false; });
- puff = null;
+ puff = null; renderGelo();
  puffBtn.classList.remove('run'); puffBtn.setAttribute('aria-pressed', 'false');
  puffBtn.style.setProperty('--p', 0);
  // tragada interrompida: se a fumaça já passou, a resina termina de assentar depressa
@@ -1060,6 +1058,51 @@ function stepPuff(dt) {
  if ((t > PUFF.draw && live === 0) || t > 16) stopPuff();
 }
 puffBtn.addEventListener('click', () => (puff ? stopPuff() : startPuff()));
+
+/* ---------------- água viva e gelo (src/agua.js, src/gelo.js) ---------------- */
+const gelo = {}; // id → tragadas desde que o gelo foi reposto
+const duraGelo = b => b.duraGelo || (b.duraGelo = duracaoGelo(b.spec, b.fx));
+const comGelo = b => !!b.parts.gelo && T('t-ice').checked;
+const geloEm = b => restaGelo((gelo[b.id] || 0), duraGelo(b));
+// ar atravessando a água: a puxada, a pausa e a puxada final que limpa a câmara
+const vazao = t => t < PUFF.draw ? Math.min(1, t / 0.4) : t < PUFF.pause ? (PUFF.pause - t) / (PUFF.pause - PUFF.draw) : t < PUFF.clear ? 0 : t < PUFF.fim ? 1.5 : 0;
+function stepAgua(dt, now) {
+ const vaz = puff ? vazao(puff.t) : 0, orc = bongs.length > 6 ? 0.35 : bongs.length > 2 ? 0.6 : 1;
+ bongs.forEach(b => {
+  if (comGelo(b)) {
+   // o gelo derrete ao longo da tragada; a conta já inclui o minuto até a próxima
+   if (puff && puff.t < PUFF.fim) gelo[b.id] = Math.min(duraGelo(b), (gelo[b.id] || 0) + Math.min(dt, PUFF.fim - puff.t) / PUFF.fim);
+   const r = geloEm(b), e = b.parts.gelo; e.atualiza(r);
+   b.parts.agua.soma((1 - r) * b.fx.cubos.n * b.fx.cubos.c ** 3 * 0.87, b.fx.cubos.y);
+   b.pingo = (b.pingo ?? 1.5) - dt * (puff ? 2.2 : 0.35);
+   if (b.pingo < 0 && r > 0.004) { b.pingo = 0.7 + Math.random() * 1.6; const a = Math.random() * 6.28, q = (b.fx.rt - b.fx.w) * 0.45 * Math.random(); b.parts.agua.pinga(Math.cos(a) * q, e.ponta.y, Math.sin(a) * q); }
+  }
+  b.parts.agua.update(dt, { tempo: now / 1000, vaz, t: puff ? puff.t : 9, sujo: nDe(b.id), orc, camY: camera.position.y, grupo: b.group });
+ });
+ if (puff && (tGelo += dt) > 0.4) { tGelo = 0; renderGelo(); }
+}
+let tGelo = 0;
+function renderGelo() {
+ const lista = mode === 'queda' ? [] : bongs.filter(comGelo), box = T('gelo-info');
+ T('sec-gelo').hidden = !lista.length;
+ if (!lista.length) return;
+ T('refill').disabled = !lista.some(b => gelo[b.id] > 0);
+ const barra = r => `<i class="fi-bar"><i style="width:${Math.round(r * 100)}%" class="gelo"></i></i>`, ml = v => v < 10 ? fmt(v) : Math.round(v);
+ if (lista.length > 1) {
+  box.innerHTML = lista.map(b => { const r = geloEm(b), e = efeitoGelo(b.spec, b.fx, r);
+   return `<div class="qd-row fi-resf"><span>${b.spec.curto}<small>dura ${nTragadas(duraGelo(b))}</small></span><b>${r > 0.004 ? '−' + grausTxt(e.menos).replace('menos de ', '') : 'derreteu'}</b>${barra(r)}</div>`; }).join('');
+  return;
+ }
+ const b = lista[0], r = geloEm(b), e = efeitoGelo(b.spec, b.fx, r), Q = b.fx.cubos, n = Math.round(gelo[b.id] || 0), falta = duraGelo(b) - (gelo[b.id] || 0);
+ box.innerHTML = (r > 0.004
+  ? `<div class="qd-big"><b>−${grausTxt(e.menos).replace('menos de ', '')}</b><span>a fumaça chega à boca mais fria do que sem gelo${n ? ', com o que sobrou dele' : ''}</span></div>`
+  : '<div class="qd-big"><b>0 °C</b><span>o gelo derreteu todo: a fumaça chega como se não tivesse gelo</span></div>')
+  + `<div class="qd-row fi-resf"><span>Gelo que resta<small>${Q.n} ${Q.n > 1 ? 'cubos' : 'cubo'} de ${fmt(Q.c)} cm no começo</small></span><b>${Math.round(r * 100)}%</b>${barra(r)}</div>`
+  + `<div class="qd-row"><span>${r > 0.004 ? 'Ainda dura' : 'Durou'}<small>uma tragada por minuto</small></span><b>${nTragadas(r > 0.004 ? falta : duraGelo(b))}</b></div>`
+  + `<div class="qd-row"><span>Água que derreteu<small>pinga no bong e sobe o nível</small></span><b>${ml((1 - r) * e.m0)} ml</b></div>`;
+}
+T('refill').addEventListener('click', () => { bongs.forEach(b => { delete gelo[b.id]; }); renderGelo(); });
+T('t-ice').addEventListener('change', renderGelo);
 
 /* ---------------- resina: tragadas acumuladas por modelo ---------------- */
 // id → { camadas: [{ n tragadas, r rodadas de limpeza }], agua: tragadas desde a última limpeza } (limpeza.js)
@@ -1427,7 +1470,7 @@ function aplicaLink(L) {
  if (L.ligados) { Object.entries(L.ligados).forEach(([id, v]) => { T(id).checked = v; }); applyToggles(); }
  if (L.tragadas != null && mode !== 'queda') {
   deposito = null; limpeza = null;
-  bongs.forEach(b => { tragadas[b.id] = Math.min(MAX_TRAGADAS, L.tragadas); });
+  bongs.forEach(b => { sujeira[b.id] = novaSujeira(Math.min(MAX_TRAGADAS, L.tragadas)); });
   renderSujeira();
  }
  if (mode === 'queda') {
@@ -1520,6 +1563,7 @@ function frame(now) {
  stepPuff(dt);
  atualizaResina(dt, now);
  stepQueda(dt);
+ stepAgua(dt, now);
  if (anim) {
   const k = ease(Math.min(1, (now - anim.t0) / anim.dur));
   camera.position.lerpVectors(anim.from.p, anim.to.p, k);
