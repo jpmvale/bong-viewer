@@ -19,6 +19,7 @@ import { dados, htmlFicha, htmlTabela, FILTRO, passa, nFiltros, montaFiltros } f
 import { precoDe } from './ficha.js';
 import { telaPequena, criaQualidade, criaEnquadre } from './celular.js';
 import { makeResina, filmeTorno, uniformesSujeira, vidroSujo, estagio, estagioCurto, FIM_DEPOSITO, MAX_TRAGADAS, pontosUH } from './resina.js';
+import { V, V3, bezier, arc, amassar, furar, tunel, aro, bastao, encaixe, bolha, capsulaOca, gargalo, cogumelo, tijolos, peSino, perfilBowl } from './pecas.js';
 import { notaLimpeza, balanco, novaSujeira, somaTragada, somaRodada, comRodada, makeSal, textoNota, textoBalanco } from './limpeza.js';
 
 /* ============================================================
@@ -211,6 +212,7 @@ const glass = new THREE.MeshPhysicalMaterial({
 });
 glass.userData.vidro = true; // as cópias herdam: só peças de vidro ganham película de resina
 const innerGlass = glass.clone(); innerGlass.side = THREE.DoubleSide; innerGlass.thickness = 0.3;
+const percGlass = innerGlass.clone(); percGlass.userData.aresta = 0.5; // borda clara: peças finas não somem dentro do corpo
 const frosted = innerGlass.clone(); frosted.roughness = 0.45; frosted.clearcoat = 0.2;
 const water = new THREE.MeshPhysicalMaterial({
  color: 0xffffff, roughness: 0.02, transmission: 1, thickness: 3, ior: 1.33,
@@ -221,37 +223,30 @@ const iceMat = new THREE.MeshPhysicalMaterial({
  attenuationColor: new THREE.Color(0xd8f3ff), attenuationDistance: 4, side: THREE.DoubleSide
 });
 const rubber = new THREE.MeshStandardMaterial({ color: 0x111214, roughness: 0.75 });
-const slitMat = new THREE.MeshBasicMaterial({ color: 0x0b1115, transparent: true, opacity: 0.35 });
+// fendas: mistura na lista opaca (como a fumaça), senão o corpo de vidro as esconde
+const slitMat = new THREE.MeshBasicMaterial({ color: 0x0b1115, opacity: 0.6, blending: THREE.CustomBlending, depthWrite: false });
+const tracoMat = new THREE.MeshBasicMaterial({ color: 0x16150c, side: THREE.DoubleSide });
+const furoClaro = new THREE.MeshBasicMaterial({ color: 0x5d6a73 }); // furos sobre vidro preto
 const dimLine = new THREE.LineBasicMaterial({ color: 0x7fe3ff, transparent: true, opacity: 0.8 });
 const tints = {};
-function tint(hex, inner) {
- const k = hex + (inner ? 'i' : 'o');
+function tint(hex, inner, opaco) {
+ const k = hex + (inner ? 'i' : 'o') + (opaco ? 'x' : '');
  if (!tints[k]) {
-  const m = (inner ? innerGlass : glass).clone();
-  m.color = new THREE.Color(hex).lerp(new THREE.Color(0xffffff), 0.12);
-  m.attenuationColor = new THREE.Color(hex).lerp(new THREE.Color(0xffffff), 0.25); m.attenuationDistance = 2.2; m.thickness = 0.6;
-  m.emissive = new THREE.Color(hex); m.emissiveIntensity = 0.08;
+  const m = (inner ? innerGlass : glass).clone(), c = new THREE.Color(hex);
+  if (opaco) { // vidro leitoso ou preto: cor cheia, sem transparência
+   m.color = c.clone().multiplyScalar(0.8); m.transmission = 0; m.roughness = 0.14; m.envMapIntensity = 0.4; m.clearcoat = 0.6;
+  } else { // transparente, com um pouco de cor própria: só com transmissão ela some no fundo escuro
+   m.color = c; m.transmission = 0.6; m.envMapIntensity = 0.8;
+   m.attenuationColor = c.clone().lerp(new THREE.Color(0xffffff), 0.1); m.attenuationDistance = 1.6; m.thickness = 0.6;
+   m.emissive = c; m.emissiveIntensity = 0.06;
+  }
+  m.userData.aresta = opaco ? 0.08 : 0.3;
   tints[k] = m;
  }
  return tints[k];
 }
 
 /* ---------------- helpers de geometria ---------------- */
-const V = (x, y) => new THREE.Vector2(x, y);
-const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
-function bezier(p0, p1, p2, p3, n) {
- const out = [];
- for (let i = 1; i <= n; i++) {
-  const t = i / n, u = 1 - t;
-  out.push(V(u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x,
-             u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y));
- }
- return out;
-}
-const arc = (cx, cy, r, a0, a1, n) => Array.from({ length: n }, (_, i) => {
- const a = a0 + (a1 - a0) * (i + 1) / n; return V(cx + r * Math.cos(a), cy + r * Math.sin(a));
-});
-
 /* Perfil externo do corpo (raio, altura), de baixo para cima */
 function outerProfile(s) {
  const H = s.alturaCm, rt = s.tubo.diametroCm / 2, rm = s.bocal.diametroCm / 2;
@@ -279,7 +274,7 @@ function outerProfile(s) {
   pts.push(pA, ...bezier(pA, V(rt + (R - rt) * 0.04, hb - 0.3), V(rt, hb - 0.1), V(rt, hb + 0.5), 10));
   if (b.pe) pts = pts.map(p => V(p.x, p.y + b.pe.alturaCm)); // beaker sobre um pé
  } else if (b.formato === 'camara') { // pé + câmara reta + ombro + pescoço
-  const e = b.pe.alturaCm, rc = b.diametroCm / 2, yT = b.topoCm, f = 0.9, g = 0.6;
+  const e = b.pe.alturaCm, rc = b.diametroCm / 2, yT = b.topoCm, f = b.raioCantoCm || 0.9, g = Math.min(0.6, f);
   pts = [V(0, e), V(rc - f, e), ...arc(rc - f, e + f, f, -Math.PI / 2, 0, 8), V(rc, yT - f),
    ...arc(rc - f, yT - f, f, 0, Math.PI / 2, 8), V(rt + g, yT), ...arc(rt + g, yT + g, g, -Math.PI / 2, -Math.PI, 8)];
   if (s.tubo.curvaGraus) { pts.push(V(rt, yT + 1.1)); return pts; } // o resto do pescoço é um tubo curvo
@@ -288,7 +283,7 @@ function outerProfile(s) {
   const Rb = b.diametroCm / 2, yc = Rb * (b.achatado || 0.9), rb0 = Math.sqrt(Rb * Rb - yc * yc);
   const a0 = Math.asin(-yc / Rb), a1 = Math.acos(Math.min(0.95, (rt + 0.4) / Rb));
   pts = [V(0, e), V(rb0, e), ...arc(0, e + yc, Rb, a0, a1, 30)];
-  const p0 = pts[pts.length - 1], tx = -Math.sin(a1), ty = Math.cos(a1), L = Math.min(1.4, Rb);
+  const p0 = pts[pts.length - 1], tx = -Math.sin(a1), ty = Math.cos(a1), L = b.transicaoCm || Math.min(1.4, Rb);
   pts.push(...bezier(p0, V(p0.x + tx * L * 0.4, p0.y + ty * L * 0.4), V(rt, p0.y + L * 0.4), V(rt, p0.y + L), 12));
 
  }
@@ -302,6 +297,8 @@ function outerProfile(s) {
   pts.push(V(rt, y - 0.8), ...bezier(V(rt, y - 0.8), V(rt, y - 0.3), V(rt + g, y - 0.35), V(rt + g, y), 6),
    ...bezier(V(rt + g, y), V(rt + g, y + 0.35), V(rt, y + 0.3), V(rt, y + 0.8), 6));
  });
+ if (s.gelo) for (let y = s.gelo.alturaCm - rt; y <= s.gelo.alturaCm + rt; y += rt * 0.05) // malha fina onde o tubo é amassado
+  if (y > pts[pts.length - 1].y + 0.01 && y < yA - 0.01) pts.push(V(rt, y));
  pts.push(V(rt, yA));
  pts.push(...bezier(V(rt, yA), V(rt, yA + hm * 0.45), V(rm, yA + hm * 0.45), V(rm, H - w / 2), 14));
  return pts;
@@ -370,12 +367,13 @@ function disc(r, y, t, f = 0.12) {
  return new THREE.LatheGeometry([V(0, y), V(r - f, y), ...arc(r - f, y + f, f, -Math.PI / 2, 0, 4), V(r, y + t - f), ...arc(r - f, y + t - f, f, 0, Math.PI / 2, 4), V(0, y + t)], 64);
 }
 function footGeo(pe, rc) {
- const R = pe.diametroCm / 2, e = pe.alturaCm, f = Math.min(0.4, e / 3);
+ if (pe.formato === 'sino') return peSino(pe, rc);
+ const R = pe.diametroCm / 2, e = pe.ateCm || pe.alturaCm, f = Math.min(0.4, e / 3);
  if (pe.formato === 'taca') { // disco fino + haste que sobe até o bulbo
-  const t = Math.min(0.5, e * 0.3), rs = Math.max(0.6, rc * 0.32);
+  const t = pe.discoCm || Math.min(0.5, e * 0.3), rs = pe.hasteCm ? pe.hasteCm / 2 : Math.max(0.6, rc * 0.32);
   return new THREE.LatheGeometry([V(0, 0), V(R - f, 0), ...arc(R - f, f, f, -Math.PI / 2, 0, 5), V(R, t * 0.6),
    ...bezier(V(R, t * 0.6), V(R * 0.7, t), V(rs + 0.2, t + 0.2), V(rs, t + 0.6), 10), V(rs, e - 0.4),
-   ...bezier(V(rs, e - 0.4), V(rs, e - 0.1), V(rs + 0.4, e + 0.05), V(rs + 0.9, e + 0.12), 6), V(0, e + 0.12)], 96);
+   ...bezier(V(rs, e - 0.4), V(rs, e - 0.1), V(rs + 0.12, e + 0.05), V(rs + 0.3, e + 0.12), 6), V(0, e + 0.12)], 96);
  }
  if (pe.formato !== 'conico') return disc(R, 0, e - 0.01, f);
  const h1 = Math.min(0.6, e * 0.4), rT = rc + 0.9;
@@ -414,6 +412,8 @@ function makeBong(s) {
  const add = (geo, mat, fn) => { const m = new THREE.Mesh(geo, meu(mat)); fn && fn(m); core.add(m); return m; };
  const w = s.paredeMm / 10, H = s.alturaCm;
  const col = p => !!s.cor && (s.colorir || []).includes(p);
+ const cor = inner => tint(s.cor, inner, s.corOpaca);
+ const gelar = g => s.gelo ? amassar(g, s.gelo, s.tubo.diametroCm / 2) : g;
  const outer = outerProfile(s);
  const floorY = outer[0].y;
  const rIn = y => radiusAt(outer, y) - w;
@@ -434,8 +434,8 @@ function makeBong(s) {
  const heart = s.base.formato === 'coracao';
  let bodyMat = glass;
  if (col('corpo')) { // vidro todo colorido: mais claro, senão o volume maciço fica escuro
-  bodyMat = tint(s.cor).clone(); bodyMat.attenuationDistance = 9; bodyMat.emissiveIntensity = 0.03;
-  bodyMat.color = new THREE.Color(s.cor).lerp(new THREE.Color(0xffffff), 0.55);
+  bodyMat = tint(s.cor).clone(); bodyMat.transmission = 0.94; bodyMat.attenuationDistance = 14; bodyMat.emissiveIntensity = 0.05;
+  bodyMat.color = new THREE.Color(s.cor).lerp(new THREE.Color(0xffffff), 0.35);
  }
  const eB = s.base.pe ? s.base.pe.alturaCm : 0;
  const split = heart ? eB + s.base.alturaCm - 0.1
@@ -443,25 +443,34 @@ function makeBong(s) {
   : s.base.corteCorCm && col('pescoco') ? s.base.corteCorCm
   : camara && col('pescoco') && !s.tubo.curvaGraus ? yT + 0.3 : 0;
  const prof = bodyProfiles(outer, w, split);
+ const FB = s.base.furoCm ? { rh: s.base.furoCm / 2, yc: eB + s.base.diametroCm / 2 * (s.base.achatado || 0.9) } : null;
+ const furado = g => FB ? furar(g, FB.yc, FB.rh) : g;
+ if (FB) { // furo de frente a fundo no bulbo, com a beirada fundida
+  const meia = Math.sqrt((s.base.diametroCm / 2) ** 2 - FB.rh ** 2);
+  add(tunel(FB.rh, meia, w * 0.7), percGlass, m => { m.rotation.x = Math.PI / 2; m.position.y = FB.yc; });
+  [1, -1].forEach(k => add(new THREE.TorusGeometry(FB.rh + w * 0.2, w * 0.55, 12, 56), percGlass, m => { m.position.set(0, FB.yc, k * meia); }));
+ }
  if (heart) { // coração extrudado, com bisel
-  const hp = heartPoints(s.base.diametroCm - 1, s.base.alturaCm - 1), D = s.base.diametroCm * 0.42;
+  const bz = 1.1, hp = heartPoints(s.base.diametroCm - 2 * bz, s.base.alturaCm - 2 * bz), D = s.base.diametroCm * 0.42 + 1 - 2 * bz; // lados bem arredondados
   const sh = new THREE.Shape(hp);
-  const g = new THREE.ExtrudeGeometry(sh, { depth: D, bevelEnabled: true, bevelThickness: 0.5, bevelSize: 0.5, bevelSegments: 6, curveSegments: 48 });
-  g.translate(0, eB + 0.5, -D / 2);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: D, bevelEnabled: true, bevelThickness: bz, bevelSize: bz, bevelSegments: 12, curveSegments: 48 });
+  g.translate(0, eB + bz, -D / 2);
   add(g, bodyMat, m => { m.userData.paredeIn = w; }); // película na face interna, recuada pela parede
   const y0 = eB + s.base.alturaCm * 0.62; // o tubo nasce no vão entre os lóbulos
-  add(glassTube(H - y0, rt, w), bodyMat, m => { m.position.y = y0; });
- } else add(new THREE.LatheGeometry(prof[0], s.base.lados || 160), bodyMat, m => { if (s.base.lados) m.rotation.y = Math.PI / s.base.lados; m.userData.semFilme = true; });
- if (prof[1] && !heart) add(new THREE.LatheGeometry(prof[1], 160), col('pescoco') ? tint(s.cor) : glass, m => { m.userData.semFilme = true; });
- if (s.base.pe) add(footGeo(s.base.pe, s.base.diametroCm / 2), col('pe') ? tint(s.cor) : glass, m => { m.userData.semFilme = true; });
+  add(glassTube(H - y0, rt, w), glass, m => { m.position.y = y0; });
+ } else add(furado(gelar(new THREE.LatheGeometry(prof[0], s.base.lados || 160))), bodyMat, m => { if (FB) m.userData.espessuraCm = w / 2; // duas faces abertas pelo furo
+  if (s.base.lados) m.rotation.y = Math.PI / s.base.lados; m.userData.semFilme = true; });
+ if (prof[1] && !heart) add(gelar(new THREE.LatheGeometry(prof[1], 160)), col('pescoco') ? cor() : glass, m => { m.userData.semFilme = true; });
+ if (s.base.pe) add(footGeo(s.base.pe, s.base.diametroCm / 2), col('pe') ? cor() : glass, m => { m.userData.semFilme = true; });
  // cavidade da câmara: o corpo por dentro (no coração, uma placa de espessura fixa)
  fx.camara = { y0: floorY + w, y1: camara && s.tubo.curvaGraus ? yT + 1.1 : H, r: y => Math.max(0, rIn(y)) };
  if (heart) Object.assign(fx.camara, { zMeia: s.base.diametroCm * 0.21 + 0.5 - w, yCoracao: eB + s.base.alturaCm });
- const filmeCorpo = heart ? [] : [filmeTorno(offsetIn(outer, w), s.base.lados || 160, s.base.lados ? Math.PI / s.base.lados : 0)];
- if (col('bocal') && !s.tubo.curvaGraus) { // borda colorida do bocal
-  const rm = s.bocal.diametroCm / 2;
-  add(new THREE.TorusGeometry(rm - w * 0.4, w * 0.75, 14, 64), tint(s.cor), m => { m.rotation.x = Math.PI / 2; m.position.y = H - w * 0.6; });
- }
+ const filmeCorpo = heart ? [] : [furado(gelar(filmeTorno(offsetIn(outer, w), s.base.lados || 160, s.base.lados ? Math.PI / s.base.lados : 0)))];
+ // borda do bocal: anel grosso, colorido ou não (altura e diâmetro do anúncio ou da foto)
+ const rBoca = s.bocal.diametroCm / 2, hBoca = s.bocal.alturaCm, bordaMat = col('bocal') ? cor() : glass;
+ const bordaGeo = () => aro(Math.min(rt - w * 0.5, rBoca - 0.3), rBoca + 0.03, hBoca, s.bocal.formato === 'disco' ? 0.12 : hBoca * 0.45);
+ if ((col('bocal') || s.bocal.formato === 'disco') && !s.tubo.curvaGraus) add(bordaGeo(), bordaMat, m => { m.position.y = H - hBoca + 0.02; });
+ if (s.bocal.anelCm) add(new THREE.TorusGeometry(rt + 0.12, 0.2, 12, 56), glass, m => { m.rotation.x = Math.PI / 2; m.position.y = H - hBoca - s.bocal.anelCm; });
 
  // pescoço curvo (bocal anatômico)
  if (s.tubo.curvaGraus) {
@@ -473,16 +482,21 @@ function makeBong(s) {
   pts.push(end);
   fx.neck = { pts: pts.map(p => p.clone()), end: end.clone(), dir: d.clone(), r: rt };
   cadeia(pts.map((p, i) => no(p, rt * 0.97, i === pts.length - 1 ? 0.1 : 0.05 - 0.02 * i / pts.length, 0.86 + 0.11 * i / (pts.length - 1))), { parede: 0.12, E: 0.7, nome: 'pescoço curvo' }); // pescoço curvo: fumaça já fria e diluída
-  const mat = col('pescoco') ? tint(s.cor, true) : innerGlass;
-  add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), 96, rt, 28), mat);
-  add(new THREE.TorusGeometry(s.bocal.diametroCm / 2 - 0.25, 0.28, 14, 48), col('bocal') ? tint(s.cor, true) : mat, m => { m.position.copy(end); orientAlong(m, d, V3(0, 0, 1)); });
-  if (col('anel')) add(glassTube(1.1, rt + 0.5, 0.5), tint(s.cor), m => { m.position.y = yT + 0.15; });
+  const mat = col('pescoco') ? cor(true) : innerGlass;
+  add(gelar(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'centripetal'), s.gelo ? 220 : 96, rt, s.gelo ? 72 : 32)), mat);
+  if (col('bocal') || s.bocal.formato === 'disco') add(bordaGeo(), col('bocal') ? cor(true) : mat, m => { m.position.copy(end).addScaledVector(d, -hBoca * 0.8); orientAlong(m, d); });
+  else add(new THREE.TorusGeometry(rBoca - 0.25, 0.28, 14, 48), mat, m => { m.position.copy(end); orientAlong(m, d, V3(0, 0, 1)); });
+  if (col('anel')) add(glassTube(1.1, rt + 0.5, 0.5), cor(), m => { m.position.y = yT + 0.15; });
  }
 
  // água da base
  const kAgua = heart ? 0.42 : 1;
- if (s.agua.nivelCm > floorY + w) parts.water.add(agua(floorY + w + 0.03, s.agua.nivelCm, y => (radiusAt(outer, y) - w * 1.15 - 0.04) * kAgua));
- if (col('fundo')) add(disc(rIn(floorY + w + 0.2) - 0.05, floorY + w * 0.5, 0.25), tint(s.cor, true));
+ if (s.agua.nivelCm > floorY + w) { const m = agua(floorY + w + 0.03, s.agua.nivelCm, y => (radiusAt(outer, y) - w * 1.15 - 0.04) * kAgua); if (heart) m.scale.x = 1 / kAgua; parts.water.add(m); } // no coração a água é larga e rasa
+ if (col('fundo')) add(disc(radiusAt(outer, floorY + 0.5) - 0.12, floorY + 0.12, w - 0.14), cor(true));
+ if (s.mandala) for (let i = 0, R = s.mandala.diametroCm / 4; i < s.mandala.petalas; i++) { // desenho do fundo: círculos em roda
+  const a = i / s.mandala.petalas * Math.PI * 2;
+  add(new THREE.RingGeometry(R - 0.035, R + 0.035, 48), tracoMat, m => { m.rotation.x = -Math.PI / 2; m.position.set(Math.cos(a) * R, floorY + w + 0.02, Math.sin(a) * R); });
+ }
 
  // divisores (pisos de vidro dentro da câmara)
  (s.divisores || []).forEach(y => add(disc(rIn(y) - 0.04, y, 0.35), innerGlass));
@@ -490,14 +504,6 @@ function makeBong(s) {
  // pinças de gelo + cubos
  if (s.gelo) {
   const gy = s.gelo.alturaCm;
-  for (let i = 0; i < s.gelo.pincas; i++) {
-   const a = (i / s.gelo.pincas) * Math.PI * 2 + Math.PI / 6;
-   add(new THREE.SphereGeometry(1, 24, 16), innerGlass, m => {
-    m.scale.set(1.1, 0.6, 0.7);
-    m.position.set(Math.cos(a) * (rt - w - 0.25), gy, Math.sin(a) * (rt - w - 0.25));
-    m.lookAt(0, gy, 0); m.rotateY(Math.PI / 2);
-   });
-  }
   const c = Math.min(2.2, (rt - w) * 1.05);
   const cube = new RoundedBoxGeometry(c, c, c, 3, c * 0.16);
   const ac = THREE.MathUtils.degToRad(s.tubo.curvaGraus || 0);
@@ -514,19 +520,41 @@ function makeBong(s) {
  const J = s.junta;
  let mouth, dir, sr;
  if (J.tipo === 'lateral') {
-  const pts = J.caminho.map(([x, y]) => V3(x, y, 0));
+  const nos = J.caminho.map(([x, y]) => V3(x, y, 0));
   const tr = J.raioTuboCm || J.diametroMm / 20 + 0.15;
-  add(new THREE.TubeGeometry(bentPath(pts, tr * 1.15), 120, tr, 24), innerGlass, m => { m.userData.peca = 'o braço da junta'; });
-  fx.arm = { pts: pts.map(p => p.clone()), r: tr };
-  if (J.ramal) add(new THREE.TubeGeometry(bentPath(J.ramal.map(([x, y]) => V3(x, y, 0)), tr), 40, tr * 0.8, 20), innerGlass);
-  if (J.fendas) { // percolador inline: fendas no trecho indicado
-   const [a, b] = [pts[J.fendas[0]], pts[J.fendas[1]]], n = 9;
-   for (let i = 1; i < n; i++) add(new THREE.BoxGeometry(0.08, tr * 1.1, tr * 0.5), fenda, m => { m.position.lerpVectors(a, b, i / n).add(V3(0, -tr * 0.35, tr * 0.85)); });
-  }
+  const curva = J.suave ? new THREE.CatmullRomCurve3(nos, false, 'centripetal') : bentPath(nos, J.dobraCm || tr * 1.15);
+  const pts = J.suave ? curva.getSpacedPoints(8) : nos;
+  const peca = m => { m.userData.peca = 'o braço da junta'; };
   const last = pts[pts.length - 1], prev = pts[pts.length - 2];
-  dir = last.clone().sub(prev).normalize();
-  add(glassTube(1.8, J.diametroMm / 20 + 0.3, 0.3), frosted, m => { m.position.copy(last); orientAlong(m, dir); m.userData.peca = 'a junta'; });
-  mouth = last.clone().addScaledVector(dir, 1.8);
+  dir = J.suave ? V3(0, 1, 0) : last.clone().sub(prev).normalize();
+  if (J.copo) { // braço reto fechado embaixo, ligado à câmara por um tubo curto
+   add(glassTube(last.y - J.copo.baseCm, J.copo.raioCm, 0.18, { closedBottom: true }), percGlass, m => { m.position.set(last.x, J.copo.baseCm, 0); peca(m); });
+   add(new THREE.TubeGeometry(new THREE.LineCurve3(nos[0], nos[1].clone().add(V3(-J.copo.raioCm * 0.8, 0, 0))), 12, tr, 24), percGlass, peca);
+  } else add(new THREE.TubeGeometry(curva, 120, tr, 24), percGlass, peca);
+  fx.arm = { pts: pts.map(p => p.clone()), r: tr };
+  if (J.inline) { // cilindro horizontal cheio de água, com o tubo de fendas dentro
+   const I = J.inline, yI = nos[0].y, L = I.x1 - I.x0, ga = I.gargaloCm / 2, yB = eB + 0.35;
+   add(capsulaOca(L, I.raioCm, w), glass, m => { m.rotation.z = -Math.PI / 2; m.position.set(I.x0, yI, 0); });
+   add(new THREE.SphereGeometry(tr, 24, 16), percGlass, m => { m.position.copy(nos[0]); });
+   const y1 = yI + I.raioCm - 0.25;
+   add(gargalo(ga, yB - y1, 0.35, w * 0.8), glass, m => { m.position.y = y1; });
+   const cheio = new THREE.CapsuleGeometry(I.raioCm - w - 0.03, L - 2 * I.raioCm, 12, 48); cheio.rotateZ(Math.PI / 2);
+   const mA = new THREE.Mesh(cheio, aguaMat); mA.position.set((I.x0 + I.x1) / 2, yI, 0); parts.water.add(mA);
+   fx.inline = { y: yI, x0: I.x0, x1: I.x1, r: I.raioCm - w, ri: tr, gargalo: ga - w * 0.8, yTopo: yB };
+   cadeia([no(V3(I.x0 + I.raioCm, yI, 0), I.raioCm - w, 0.35, 0.17), no(V3(I.x1 - I.raioCm, yI, 0), I.raioCm - w, 0.45, 0.18)], { parede: w, E: 0.35, nome: 'tubo inline' });
+  }
+  if (J.fendas) { // percolador inline: fendas no trecho indicado, viradas para os dois lados
+   const [a, b] = [nos[J.fendas[0]], nos[J.fendas[1]]], n = 9, k = J.inline ? 0.62 : 1;
+   for (let i = 1; i < n; i++) [1, -1].forEach(z => add(new THREE.BoxGeometry(0.09, tr * 1.1, tr * 0.12), fenda, m => { m.position.lerpVectors(a, b, i / n * k).add(V3(0, 0, z * tr * 0.92)); }));
+  }
+  // flanges onde o braço e o apoio encontram a parede da câmara
+  (J.flanges || []).forEach(([x, y, r]) => add(new THREE.TorusGeometry(r * 0.72, r * 0.34, 14, 40), col('flange') ? cor(true) : percGlass, m => { m.rotation.y = Math.PI / 2; m.position.set(x, y, 0); }));
+  const Lj = J.encaixeCm || 1.8, rj = J.diametroMm / 20 + 0.3, hB = J.bolha ? J.bolha.alturaCm / 2 : 0;
+  if (J.boca) last.set(J.boca[0], J.boca[1], 0); // encaixe ao lado da ponta do braço
+  if (J.bolha) add(bolha(J.bolha.diametroCm, J.bolha.alturaCm, 0.2), percGlass, m => { m.position.copy(last); m.userData.peca = 'a junta'; });
+  last.addScaledVector(dir, hB * 0.85);
+  add(encaixe(Lj, rj, 0.3), J.polida ? percGlass : frosted, m => { m.position.copy(last); orientAlong(m, dir); m.userData.peca = 'a junta'; });
+  mouth = last.clone().addScaledVector(dir, Lj);
   // resina no braço: da junta até a câmara, mais escura logo depois de cada curva (impacto)
   const ap = pts.slice().reverse(), braco = [no(mouth, J.diametroMm / 20, 0.7, 0.03)];
   ap.forEach((p, i) => {
@@ -537,10 +565,12 @@ function makeBong(s) {
     no(p, tr * 0.97, 0.88, u), no(p.clone().lerp(ap[i + 1], k(ap[i + 1]) / p.distanceTo(ap[i + 1])), tr * 0.97, 0.78, u + 0.01));
   });
   cadeia(braco, { parede: 0.12, E: J.fendas ? 0.3 : 0.4, nome: 'braço da junta' }); // tubo longo e curvo, fixo no corpo
-  if (J.ramal) cadeia(J.ramal.map(([x, y], i) => no(V3(x, y, 0), tr * 0.78, 0.55, 0.16 + 0.04 * i)), { parede: 0.1, E: 0.3, nome: 'braço da junta' });
-  if (J.suporteCm) add(new THREE.CylinderGeometry(0.35, 0.35, last.x - s.base.diametroCm / 2, 16), glass, m => {
-   m.rotation.z = Math.PI / 2; m.position.set((last.x + s.base.diametroCm / 2) / 2, J.suporteCm, 0); m.userData.peca = 'o suporte do braço';
-  });
+  if (J.suporteCm) { // apoio entre o braço e a câmara
+   const xa = radiusAt(outer, J.suporteCm) - w * 0.5, xb = Math.abs(last.x) - (J.copo ? J.copo.raioCm : tr) * 0.8;
+   add(new THREE.CylinderGeometry(0.35, 0.35, xb - xa, 16), glass, m => {
+    m.rotation.z = Math.PI / 2; m.position.set(Math.sign(last.x) * (xa + xb) / 2, J.suporteCm, 0); m.userData.peca = 'o suporte do braço';
+   });
+  }
   sr = J.diametroMm / 20 * 0.8;
  } else {
   const ang = THREE.MathUtils.degToRad(J.anguloGraus);
@@ -586,7 +616,13 @@ function makeBong(s) {
  (s.percs || []).forEach(p => {
   if (p.tipo === 'matrix') {
    const y0 = p.yCm ? p.yCm + 0.35 : floorY + w, h = p.alturaCm, r = p.diametroCm / 2;
-   add(glassTube(h, r, 0.2, { closedBottom: true }), col('perc') ? tint(s.cor, true) : innerGlass, m => { m.rotation.x = Math.PI; m.position.y = y0 + h; });
+   const pMat = col('perc') ? cor(true) : percGlass;
+   if (p.grade) { // fileiras de tijolos de vidro com frestas entre eles
+    add(glassTube(h, r - 0.32, 0.12, { closedBottom: true }), pMat, m => { m.rotation.x = Math.PI; m.position.y = y0 + h; });
+    add(tijolos(r - 0.15, h, p.grade[0], p.grade[1]), pMat, m => { m.position.y = y0; });
+    [y0 - 0.02, y0 + h - 0.14].forEach(y => add(disc(r - 0.05, y, 0.16, 0.06), pMat));
+   } else {
+   add(glassTube(h, r, 0.2, { closedBottom: true }), pMat, m => { m.rotation.x = Math.PI; m.position.y = y0 + h; });
    [0.3, 0.62].forEach(f => {
     for (let i = 0; i < 14; i++) {
      const a = i / 14 * Math.PI * 2;
@@ -594,13 +630,15 @@ function makeBong(s) {
     }
    });
    [0.15, 0.46, 0.78].forEach(f => add(new THREE.TorusGeometry(r, 0.05, 6, 64), fenda, m => { m.rotation.x = Math.PI / 2; m.position.y = y0 + h * f; }));
+   }
+   if (p.pesCm) [0, 1, 2].forEach(i => { const a = i / 3 * Math.PI * 2 + 0.5; add(new THREE.CylinderGeometry(0.16, 0.2, p.pesCm, 14), percGlass, m => { m.position.set(Math.cos(a) * r * 0.55, y0 - p.pesCm / 2, Math.sin(a) * r * 0.55); }); });
    const top = y0 + h, uP = 0.16 + 0.14 * fx.percs.length, ri = r - 0.2;
    cadeia([0.04, 0.3, 0.46, 0.62, 0.96].map((f, i) => no(V3(0, y0 + h * f, 0), ri, [0.7, 0.95, 0.7, 0.95, 0.65][i], uP)), { parede: 0.2, E: 0.3, nome: 'percolador matrix' });
    if (p.hasteCm) cadeia([no(V3(0, top + 0.2, 0), p.hasteDiametroCm / 2 - 0.18, 0, 0), no(V3(0, p.hasteCm, 0), p.hasteDiametroCm / 2 - 0.18, 0, 0)], { excl: true, parede: 0.18 });
    if (p.hasteCm) { // haste vertical fechada sobre o barril
     const hr = p.hasteDiametroCm / 2;
     add(glassTube(p.hasteCm - top, hr, 0.18, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = p.hasteCm; });
-    if (col('tampa')) add(new THREE.TorusGeometry(hr, 0.22, 12, 40), tint(s.cor, true), m => { m.rotation.x = Math.PI / 2; m.position.y = p.hasteCm - 0.35; });
+    if (col('tampa')) add(new THREE.TorusGeometry(hr, 0.22, 12, 40), cor(true), m => { m.rotation.x = Math.PI / 2; m.position.y = p.hasteCm - 0.35; });
     parts.water.add(agua(y0 + 0.01, top + 1.3, y => rIn(y) - 0.06));
    } else if (J.tipo !== 'lateral') { // alimentado pela junta, sentado no fundo
     const start = V3(radiusAt(outer, J.alturaCm) - w * 0.6, J.alturaCm, 0);
@@ -615,11 +653,12 @@ function makeBong(s) {
    const rd = p.cupula ? Math.min(p.cupula, ri - 0.2) : 0;
    const ra = rd ? rd * 0.66 : Math.min(1.25, ri - 0.6);
    const armBottom = y + (p.divisor === false ? 0 : t) + 0.5;
-   if (p.divisor !== false) add(disc(ri, y, t), col('divisor') ? tint(s.cor, true) : innerGlass);
+   if (p.divisor !== false) add(disc(ri, y, t), col('divisor') ? cor(true) : innerGlass);
    if (rd) {
-    const mat = col('cupula') ? tint(s.cor, true) : innerGlass;
-    add(new THREE.SphereGeometry(rd, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat, m => { m.scale.y = 0.85; m.position.y = y + h; });
-    add(disc(rd, y + h - 0.25, 0.3), mat);
+    const mat = col('cupula') ? cor(true) : innerGlass;
+    add(cogumelo(rd, p.cupulaAlturaCm || rd * 0.85), mat, m => { m.position.y = y + h; });
+    add(disc(rd * 0.9, y + h - 0.25, 0.2), mat);
+    if (p.divisor !== false) add(glassTube(h - t - 0.25, p.hasteCm || 0.42, 0.12), mat, m => { m.position.y = y + t; }); // haste central: a fumaça sobe por ela
    } else {
     add(glassTube(h - t, 0.5, 0.12), innerGlass, m => { m.position.y = y + t; });
     add(new THREE.LatheGeometry([V(0, y + h - 0.05), V(ra + 0.35, y + h - 0.05), ...arc(ra + 0.35, y + h + 0.17, 0.22, -Math.PI / 2, Math.PI / 2, 8), V(0, y + h + 0.39)], 64), innerGlass);
@@ -631,35 +670,37 @@ function makeBong(s) {
     const a = i / n * Math.PI * 2 + 0.2;
     const braco = k => V3(Math.cos(a) * ra, k, Math.sin(a) * ra);
     cadeia([no(braco(y + h - 0.15), 0.22, 0.55, uP), no(braco(armBottom + 1.2), 0.22, 0.75, uP + 0.02), no(braco(armBottom + 0.2), 0.22, 1, uP + 0.03)], { parede: 0.08, E: 0.3, nome: 'braços do tree' });
-    add(glassTube(armLen, 0.3, 0.08, { closedBottom: true }), innerGlass, m => { m.position.set(Math.cos(a) * ra, armBottom, Math.sin(a) * ra); });
-    add(new THREE.BoxGeometry(0.07, Math.min(0.8, armLen * 0.2), 0.18), fenda, m => { m.position.set(Math.cos(a) * (ra + 0.3), armBottom + 0.6, Math.sin(a) * (ra + 0.3)); m.rotation.y = -a; });
+    add(glassTube(armLen, 0.3, 0.08, { closedBottom: true }), percGlass, m => { m.position.set(Math.cos(a) * ra, armBottom, Math.sin(a) * ra); });
+    [0.35, 0.65, 0.95].forEach(k => add(new THREE.BoxGeometry(0.05, 0.07, 0.42), fenda, m => { m.position.set(Math.cos(a) * (ra + 0.29), armBottom + k, Math.sin(a) * (ra + 0.29)); m.rotation.y = -a; }));
    }
    if (p.divisor !== false) parts.water.add(agua(y + t + 0.01, y + t + Math.max(1.4, armLen * 0.5), () => ri - 0.02));
    fx.percs.push({ tipo: 'tree', y, h, ra, armBottom, n, divisor: p.divisor !== false,
     top: p.divisor !== false ? y + t + Math.max(1.4, armLen * 0.5) : s.agua.nivelCm });
    percLabels.push(['percolador tree', V3(xP, y + h * 0.5, 0)]);
   } else if (p.tipo === 'honeycomb') { // disco cheio de furos
-   const y = p.yCm, ri = rIn(y) - 0.04, t = 0.35;
-   add(disc(ri, y, t), col('perc') ? tint(s.cor, true) : innerGlass);
+   const y = p.yCm, ri = rIn(y) - 0.04, t = p.espessuraCm || 0.35;
+   add(disc(ri, y, t), col('perc') ? cor(true) : percGlass);
+   if (p.fundido) add(aro(ri - 0.1, radiusAt(outer, y) + 0.05, t, 0.1), col('perc') ? cor() : glass, m => { m.position.y = y; }); // o disco aparece na parede de fora
+   const furoMat = s.corOpaca && col('perc') ? furoClaro : fenda;
    cadeia([no(V3(0, y - 0.8, 0), ri, 0.3, 0.16 + 0.14 * fx.percs.length), no(V3(0, y + t + 0.05, 0), ri, 0.85, 0.18 + 0.14 * fx.percs.length)], { parede: 0.2, E: 0.3, nome: 'furos do honeycomb' });
    const dot = new THREE.CircleGeometry(0.14, 10);
    for (let r = 0.35; r < ri - 0.25; r += 0.45) {
     const n = Math.max(1, Math.round(2 * Math.PI * r / 0.45));
     for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2;
-     [y + t + 0.005, y - 0.005].forEach((yy, k) => add(dot, fenda, m => { m.rotation.x = k ? Math.PI / 2 : -Math.PI / 2; m.position.set(Math.cos(a) * r, yy, Math.sin(a) * r); })); }
+     [y + t + 0.005, y - 0.005].forEach((yy, k) => add(dot, furoMat, m => { m.rotation.x = k ? Math.PI / 2 : -Math.PI / 2; m.position.set(Math.cos(a) * r, yy, Math.sin(a) * r); })); }
    }
    parts.water.add(agua(y + t + 0.01, y + t + 1.2, () => ri - 0.02));
    fx.percs.push({ tipo: 'matrix', y: y - 0.1, h: 0.5, r: ri * 0.7, top: y + t + 1.2 });
    percLabels.push(['percolador honeycomb', V3(xP, y, 0)]);
   } else if (p.tipo === 'ovni') { // divisor + anel com fendas + haste fechada por cúpula
    const y = p.yCm, ri = rIn(y) - 0.04, t = 0.35, ra = p.anelDiametroCm / 2, hr = (p.hasteDiametroCm || 1.4) / 2;
-   const mat = col('perc') ? tint(s.cor, true) : innerGlass;
+   const mat = col('perc') ? cor(true) : percGlass;
    add(disc(ri, y, t), mat);
    add(glassTube(0.9, ra, 0.2), mat, m => { m.position.y = y + t; });
    add(disc(ra, y + t + 0.9, 0.2), mat);
    for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2;
     add(new THREE.BoxGeometry(0.07, 0.6, 0.22), fenda, m => { m.position.set(Math.cos(a) * ra, y + t + 0.45, Math.sin(a) * ra); m.rotation.y = -a; }); }
-   add(glassTube(p.topoCm - y - t - 1.1, hr, 0.15, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = p.topoCm; });
+   add(glassTube(p.topoCm - y - t - 1.1, hr, 0.15, { closedBottom: true }), percGlass, m => { m.rotation.x = Math.PI; m.position.y = p.topoCm; });
    const uO = 0.16 + 0.14 * fx.percs.length;
    cadeia([no(V3(0, y + t + 0.05, 0), ra - 0.2, 0.8, uO), no(V3(0, y + t + 0.85, 0), ra - 0.2, 0.85, uO)], { parede: 0.2, E: 0.3, nome: 'percolador ovni' });
    cadeia([no(V3(0, y + t + 1.3, 0), hr - 0.15, 0, 0), no(V3(0, p.topoCm, 0), hr - 0.15, 0, 0)], { excl: true, parede: 0.15 });
@@ -668,7 +709,7 @@ function makeBong(s) {
    percLabels.push(['percolador ovni', V3(xP, y + 0.8, 0)]);
   } else if (p.tipo === 'cupula') { // cúpula anti-respingo no tubo, aberta embaixo
    const r = p.diametroCm / 2;
-   add(glassTube(p.alturaCm, r, 0.15, { closedBottom: true }), innerGlass, m => { m.rotation.x = Math.PI; m.position.y = p.yCm + p.alturaCm; });
+   add(glassTube(p.alturaCm, r, 0.15, { closedBottom: true }), percGlass, m => { m.rotation.x = Math.PI; m.position.y = p.yCm + p.alturaCm; });
    add(glassTube(0.3, rIn(p.yCm) - 0.04, 0.3), innerGlass, m => { m.position.y = p.yCm - 0.3; });
   }
  });
@@ -676,15 +717,20 @@ function makeBong(s) {
  // bowl
  const bw = s.bowl.diametroCm / 2, bh = s.bowl.alturaCm;
  const stem = Math.min(1.6, bh * 0.6), hole = Math.min(0.4, bw * 0.25), lip = Math.min(0.15, bw * 0.1), wb = Math.min(0.3, bw * 0.2);
- const bp = [V(sr, -stem), V(sr, 0.2),
+ const bp = s.bowl.tipo ? perfilBowl(s.bowl.tipo, { sr, stem, bw, bh, hole, lip, wb }) : [V(sr, -stem), V(sr, 0.2),
   ...bezier(V(sr, 0.2), V(sr * 1.2, bh * 0.4), V(bw, bh * 0.55), V(bw, bh), 12),
   ...arc(bw - lip, bh, lip, 0, Math.PI, 8),
   ...bezier(V(bw - 2 * lip, bh), V(bw - wb, bh * 0.6), V(hole + 0.1, bh * 0.45), V(hole, bh * 0.25), 10),
   V(hole, Math.min(0.4, bh * 0.2)), V(Math.max(0.05, sr - wb * 0.8), Math.min(0.3, bh * 0.15)), V(Math.max(0.05, sr - wb * 0.8), -stem), V(sr, -stem)];
  const inset = J.tipo === 'borracha' ? 0 : Math.min(0.8, bh * 0.25);
  const bowl = add(new THREE.LatheGeometry(bp, 64), glass, m => { m.position.copy(mouth).addScaledVector(dir, inset); orientAlong(m, dir); m.userData.peca = 'o bowl'; });
- const kr = Math.min(0.55, bw * 0.3);
- add(new THREE.SphereGeometry(kr, 24, 16), glass, m => { m.position.copy(bowl.position).addScaledVector(dir, bh * 0.55).add(V3(0, 0, bw + kr * 0.6)); m.userData.peca = 'o bowl'; });
+ const alcaMat = s.bowl.corAlca ? tint(s.bowl.corAlca) : glass, deLado = V3(dir.y, -dir.x, 0).multiplyScalar(J.caminho && mouth.x < 0 ? -1 : 1), naHaste = m => { m.userData.peca = 'o bowl'; };
+ if (s.bowl.tipo === 'funil') add(bastao(bw * 1.5, 0.26), alcaMat, m => { m.position.copy(bowl.position).addScaledVector(dir, bh * 0.14).addScaledVector(deLado, sr * 0.7); orientAlong(m, deLado); naHaste(m); });
+ else if (s.bowl.tipo === 'xicara') [1, -1].forEach(k => add(new THREE.SphereGeometry(bw * 0.24, 20, 14), alcaMat, m => { m.position.copy(bowl.position).addScaledVector(dir, bh * 0.76).addScaledVector(deLado, k * bw * 1.08); naHaste(m); }));
+ else if (s.bowl.corAlca) add(bastao(bw * 1.4, bw * 0.3, bw * 0.1), alcaMat, m => { const d = deLado.clone().addScaledVector(dir, 0.75).normalize(); m.position.copy(bowl.position).addScaledVector(dir, bh * 0.5).addScaledVector(deLado, bw * 0.6); orientAlong(m, d); naHaste(m); });
+ else { const kr = Math.min(0.55, bw * 0.3); add(new THREE.SphereGeometry(kr, 24, 16), glass, m => { m.position.copy(bowl.position).addScaledVector(dir, bh * 0.55).add(V3(0, 0, bw + kr * 0.6)); naHaste(m); }); }
+ // bolinhas decorativas fundidas na câmara [x, y, z, raio]
+ (s.bolinhas || []).forEach(([x, y, z, r]) => add(new THREE.SphereGeometry(r, 28, 20), cor(), m => { m.position.set(x, y, z); }));
  fx.bowl = { pos: bowl.position.clone(), dir: dir.clone(), bw, bh, stem, hole, sr };
  { // bowl: carvão e resina densa do fogo até o furo e a haste
   const O = bowl.position, pb = k => O.clone().addScaledVector(dir, k), rh = Math.max(0.05, sr - wb * 0.8);
@@ -964,6 +1010,10 @@ function renderSliders() {
     if (spec.divisores) spec.divisores = o.divisores.map(y => y * k);
     if (spec.junta.caminho) spec.junta.caminho = o.junta.caminho.map(([x, y]) => [x, y * k]);
     if (spec.junta.suporteCm) spec.junta.suporteCm = o.junta.suporteCm * k;
+    if (spec.junta.copo) spec.junta.copo.baseCm = o.junta.copo.baseCm * k;
+    if (spec.junta.flanges) spec.junta.flanges = o.junta.flanges.map(([x, y, r]) => [x, y * k, r]);
+    if (spec.bolinhas) spec.bolinhas = o.bolinhas.map(([x, y, z, r]) => [x, y * k, z, r]);
+    if (spec.junta.inline || spec.base.perfil && spec.base.pe) ['alturaCm', 'ateCm'].forEach(c => { if (o.base.pe[c]) spec.base.pe[c] = o.base.pe[c] * k; }); // o corpo apoia no pé
    }
    if (spec.base.formato === 'beaker') spec.base.alturaCm = Math.min(spec.base.alturaCm, spec.alturaCm * 0.5);
    if (spec.gelo) spec.gelo.alturaCm = Math.min(spec.gelo.alturaCm, spec.alturaCm - spec.bocal.alturaCm - 2);
@@ -1468,7 +1518,7 @@ function aplicaLink(L) {
  if (L.ligados) { Object.entries(L.ligados).forEach(([id, v]) => { T(id).checked = v; }); applyToggles(); }
  if (L.tragadas != null && mode !== 'queda') {
   deposito = null; limpeza = null;
-  bongs.forEach(b => { tragadas[b.id] = Math.min(MAX_TRAGADAS, L.tragadas); });
+  bongs.forEach(b => { sujeira[b.id] = novaSujeira(Math.min(MAX_TRAGADAS, L.tragadas)); });
   renderSujeira();
  }
  if (mode === 'queda') {

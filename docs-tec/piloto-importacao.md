@@ -68,5 +68,22 @@ Recursos novos no gerador: `base.formato: 'perfil'` (contorno livre suavizado) e
 (extrusão; único formato que não é de revolução), `base.corteCorCm`, percs `honeycomb`, `ovni` e
 `cupula`, `junta.ramal` e `junta.fendas`, `colorir` com `perc`, `corpo` e `fundo`.
 
-Limites desta rodada: o recycler perdeu o laço de retorno; as bolinhas decorativas do Dupla Função 15
+Limites desta rodada (corrigidos na Rodada 3, salvo a profundidade do coração): o recycler perdeu o laço de retorno; as bolinhas decorativas do Dupla Função 15
 ficaram de fora; a profundidade do coração é chute; no Carretel o anúncio dá base de 7 cm e a foto, 5,4 cm.
+
+## Rodada 3 (22/12/2026): modelos refeitos
+
+Dez modelos comparados de novo com todas as fotos dos anúncios e refeitos. Medidas por proporção na foto
+principal, contra a altura do anúncio. Campos novos:
+
+- `base.furoCm` (furo de frente a fundo no bulbo), `base.transicaoCm`, `base.raioCantoCm`.
+- `base.pe`: formato `sino`, `discoCm` (espessura do disco), `hasteCm`, `ateCm` (altura onde a haste termina).
+- `bocal.formato: 'disco'` e `bocal.anelCm`.
+- `junta`: `suave` (braço curvo), `dobraCm`, `copo` (braço reto fechado embaixo), `inline`, `flanges`, `bolha`,
+  `boca` (posição do encaixe), `encaixeCm`, `polida`. O campo `ramal` saiu.
+- `bowl.tipo`: `funil` ou `xicara`; `bowl.corAlca`.
+- percs: matrix com `grade` [fileiras, colunas] e `pesCm`; tree com `cupulaAlturaCm` e `hasteCm`; honeycomb com
+  `espessuraCm` e `fundido`.
+- `corOpaca`, `bolinhas` [x, y, z, raio] e `mandala` (desenho no fundo).
+
+Continua fora: logotipos impressos e a profundidade real do Coração, que nenhuma foto mostra bem.

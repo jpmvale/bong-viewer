@@ -66,6 +66,16 @@ Celular (`src/celular.js`, 22/12/2026):
   modelos que continuam selecionados.
 - Medido no Chromium emulando celular, sem GPU: falta conferir quadros por segundo num aparelho real.
 
+Modelos refeitos pelas fotos (22/12/2026): Recycler, Boss, Matrix Azul, Tree Azul, Ovni, Coração, Carretel,
+RedFire 29 e os dois Dupla Função. As geometrias novas ficam em `src/pecas.js` e os campos novos da ficha estão
+em `piloto-importacao.md` (Rodada 3). Pontos não óbvios:
+
+- As pinças de gelo são amassados na malha do tubo (`amassar`), e a película de resina passa pela mesma função.
+- Peça interna de vidro usa `percGlass`, com `userData.aresta` (contorno claro em `vidroSujo`); sem isso ela
+  some dentro do corpo no fundo escuro. `corOpaca: true` é vidro leitoso ou preto.
+- `slitMat` (fendas) usa CustomBlending na lista opaca, como a fumaça, para aparecer através do vidro.
+- O Recycler do anúncio não tem laço de retorno, apesar do nome: é um tubo inline com bulbo furado.
+
 ## Próximos passos
 
 - Preço diário automático: a página do ML bloqueia robôs e a API oficial pede um app do dono no

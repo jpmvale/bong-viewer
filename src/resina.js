@@ -489,13 +489,15 @@ const VIDRO_PARS = /* glsl */`
 `;
 export function vidroSujo(base, U) {
  const m = base.clone();
+ if (base.userData.aresta) m.defines.ARESTA = base.userData.aresta.toFixed(2); // contorno claro nas peças finas
  m.onBeforeCompile = sh => {
   ['uDep', 'uMin', 'uTam', 'uN', 'uT', 'uLimpa', 'uGrupoInv', 'uFac', 'uCam', 'uRod'].forEach(k => { sh.uniforms[k] = U[k]; });
   sh.vertexShader = 'uniform mat4 uGrupoInv;\nvarying vec3 vGP; varying vec3 vGN;\n' + sh.vertexShader.replace('#include <project_vertex>',
    '#include <project_vertex>\n vGP = (uGrupoInv * modelMatrix * vec4(transformed, 1.0)).xyz; vGN = mat3(uGrupoInv * modelMatrix) * objectNormal;');
   sh.fragmentShader = sh.fragmentShader.replace('void main() {', VIDRO_PARS + '\nvoid main() {')
    .replace('vec3 totalSpecular = reflectedLight.directSpecular + reflectedLight.indirectSpecular;',
-    'float kSujo = brilhoVidro();\n vec3 totalSpecular = (reflectedLight.directSpecular + reflectedLight.indirectSpecular) * kSujo;')
+    'float kSujo = brilhoVidro();\n vec3 totalSpecular = (reflectedLight.directSpecular + reflectedLight.indirectSpecular) * kSujo;\n'
+    + '#ifdef ARESTA\n totalSpecular += vec3(0.78, 0.92, 1.0) * ARESTA * pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.0) * kSujo;\n#endif')
    .replace('( clearcoatSpecularDirect + clearcoatSpecularIndirect ) * material.clearcoat;',
     '( clearcoatSpecularDirect + clearcoatSpecularIndirect ) * material.clearcoat * kSujo;');
  };
