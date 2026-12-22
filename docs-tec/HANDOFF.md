@@ -53,6 +53,29 @@ grosso, sacudindo; a resina sai depressa da câmara e do bowl e fica presa em pe
 braço lateral e cantos. Cada modelo tem uma nota de 0 a 10 de facilidade de limpar, no painel, na
 ficha e na tabela comparativa. Modelo e números em `limpeza.md`.
 
+Celular (`src/celular.js`, 22/12/2026):
+
+- **Desenho sob demanda**: o loop de `src/main.js` só desenha quando algo muda. Toque, clique e ajuste
+  acordam sozinhos; código que muda a cena por conta própria chama `acorda(ms)`, e animação que roda em
+  repouso registra uma condição em `vivos`. Sem isso a animação nova parece congelada.
+- **Qualidade adaptativa** (só em tela de toque): a passada de transmissão do vidro roda em resolução
+  menor, usando `camera.viewport`, e o pixel ratio desce um degrau quando a média passa de 27 ms.
+- **Enquadre**: a cena ocupa a tela toda, mas o centro óptico vai para a área livre entre cabeçalho, dock
+  e folhas abertas (`setViewOffset` + `zoom`). `--dock` e `--topo` no CSS vêm dessa medida.
+- **Memória**: `rebuild()` descarta as geometrias do modelo anterior, e o Comparar reaproveita os
+  modelos que continuam selecionados.
+- Medido no Chromium emulando celular, sem GPU: falta conferir quadros por segundo num aparelho real.
+
+Modelos refeitos pelas fotos (22/12/2026): Recycler, Boss, Matrix Azul, Tree Azul, Ovni, Coração, Carretel,
+RedFire 29 e os dois Dupla Função. As geometrias novas ficam em `src/pecas.js` e os campos novos da ficha estão
+em `piloto-importacao.md` (Rodada 3). Pontos não óbvios:
+
+- As pinças de gelo são amassados na malha do tubo (`amassar`), e a película de resina passa pela mesma função.
+- Peça interna de vidro usa `percGlass`, com `userData.aresta` (contorno claro em `vidroSujo`); sem isso ela
+  some dentro do corpo no fundo escuro. `corOpaca: true` é vidro leitoso ou preto.
+- `slitMat` (fendas) usa CustomBlending na lista opaca, como a fumaça, para aparecer através do vidro.
+- O Recycler do anúncio não tem laço de retorno, apesar do nome: é um tubo inline com bulbo furado.
+
 ## Próximos passos
 
 - Preço diário automático: a página do ML bloqueia robôs e a API oficial pede um app do dono no

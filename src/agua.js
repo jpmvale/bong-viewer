@@ -374,7 +374,7 @@ export function makeAgua({ s, fx, ondas, fontes, aguaMat }) {
  const p = new THREE.Vector3(), dir = new THREE.Vector3(), acc = fontes.map(() => 0);
  const area = corpos.map(c => Math.PI * c.r((c.y0 + c.y1) / 2) ** 2);
  let cupulas = 0, pulso = Math.random() * 9;
- const est = { borbulho: 0, estouros: [] };
+ const est = { vivo: false, borbulho: 0, estouros: [] };
 
  function sopra(F, k, dt, vaz, orc) {
   const c = corpos[F.corpo]; if (!c) return;
@@ -521,6 +521,7 @@ export function makeAgua({ s, fx, ondas, fontes, aguaMat }) {
    cima.poe(a.x, a.y + a.r * 0.12, a.z, a.r * (1.12 - 0.12 * fim), 0.86, 1, a.fum * 0.8, 0.35 + 0.65 * fim, a.seed);
   }
   sub.envia(); cima.envia();
+  est.vivo = livres.length < MAX || vi.lengthSq() > 1e-6 || corpos.some(c => c.viva || c.mexe > 0 || Math.abs(c.vNivel) > 1e-3);
   ondas.passo(dt);
  }
  /* água que o gelo derretido soma (ml), no corpo d'água logo abaixo dele */
@@ -530,5 +531,5 @@ export function makeAgua({ s, fx, ondas, fontes, aguaMat }) {
  }
  function reset() { B.forEach(b => { if (b.on) solta(b); }); acc.fill(0); }
  function dispose() { ondas.dispose(); tampos.forEach(t => t.geometry.dispose()); [sub, cima].forEach(n => n.m.geometry.dispose()); matSup.dispose(); matB.dispose(); }
- return { obj, update, pinga, soma, reset, dispose, get borbulho() { return est.borbulho; }, get estouros() { return est.estouros; } };
+ return { obj, update, pinga, soma, reset, dispose, get vivo() { return est.vivo; }, get borbulho() { return est.borbulho; }, get estouros() { return est.estouros; } };
 }

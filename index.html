@@ -2,7 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e11">
 <title>Bongs de vidro em 3D</title>
 <meta name="description" content="Visualizador 3D de bongs de vidro: gire, dê zoom e compare modelos lado a lado na mesma escala, com medidas em centímetros.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -69,15 +70,17 @@
  <button id="clean" class="clean" title="Uma rodada de álcool isopropílico e sal grosso, sacudindo" disabled>Limpar</button>
  <button id="fix" class="fix" disabled hidden>Consertar</button>
  <button id="rec" hidden>Recolocar em pé</button>
- <button id="tab-btn" class="tab-btn" aria-pressed="false" hidden>Ficha comparativa</button>
- <button data-view="iso" class="on">3/4</button>
- <button data-view="front">Frente</button>
- <button data-view="side">Lado</button>
- <button data-view="top">Topo</button>
- <button data-view="close" id="v-close">Detalhe</button>
- <button id="ar" class="ar" title="Ver o bong em tamanho real em cima da mesa, pela câmera do celular">Ver na mesa</button>
- <button id="share" title="Copiar um link que abre exatamente esta cena">Compartilhar</button>
- <button id="menu">Opções</button>
+ <div class="vistas">
+  <button id="tab-btn" class="tab-btn" aria-pressed="false" hidden>Ficha comparativa</button>
+  <button data-view="iso" class="on">3/4</button>
+  <button data-view="front">Frente</button>
+  <button data-view="side">Lado</button>
+  <button data-view="top">Topo</button>
+  <button data-view="close" id="v-close">Detalhe</button>
+  <button id="ar" class="ar" title="Ver o bong em tamanho real em cima da mesa, pela câmera do celular">Ver na mesa</button>
+  <button id="share" title="Copiar um link que abre exatamente esta cena">Compartilhar</button>
+ </div>
+ <button id="menu" aria-expanded="false" aria-controls="panel">Opções</button>
 </nav>
 
 <script type="module" src="/src/main.js"></script>

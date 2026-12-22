@@ -69,7 +69,7 @@ export function propriedades(b, comAgua) {
   if (!o.isMesh || !o.material || !o.material.userData.vidro) return;
   const g = o.geometry, pos = g.attributes.position, idx = g.index, mt = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
   const fe = fechada(g), tubo = g.type === 'TubeGeometry' || (g.type === 'SphereGeometry' && !fe);
-  const tP = tubo ? Math.min(w, 0.4) : w;
+  const tP = o.userData.espessuraCm || (tubo ? Math.min(w, 0.4) : w);
   const vert = (i, v) => v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(mt);
   // fechada: soma de tetraedros (origem, a, c, d), com sinal; aberta: casca de espessura tP
   let mV = 0; const sV = new THREE.Vector3(), cV = new Array(9).fill(0);
